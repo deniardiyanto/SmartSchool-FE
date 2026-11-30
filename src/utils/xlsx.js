@@ -160,7 +160,7 @@ function safeSheetName(name) {
 /**
  * @param {object} opts
  * @param {string} opts.sheetName
- * @param {string} opts.title        judul di baris 1
+ * @param {string} [opts.title]      judul di baris 1; kosong = header langsung di baris 1 (untuk template impor)
  * @param {string[]} [opts.info]     baris keterangan di bawah judul
  * @param {{header:string, kind?:'text'|'int'|'percent', width?:number}[]} opts.columns
  * @param {Array<Array<string|number|null>>} opts.rows  nilai mentah per kolom
@@ -168,14 +168,17 @@ function safeSheetName(name) {
  */
 export function buildXlsx({ sheetName, title, info = [], columns, rows }) {
   const lastCol = colName(columns.length - 1);
-  const headerRow = 2 + info.length + 1; // judul, info..., baris kosong, header
+  // Dengan judul: judul, info..., baris kosong, header. Tanpa judul: header di baris 1.
+  const headerRow = title ? 2 + info.length + 1 : 1;
   const rowsXml = [];
 
-  rowsXml.push(`<row r="1">${textCell('A1', title, STYLE.title)}</row>`);
-  info.forEach((line, i) => {
-    const r = 2 + i;
-    rowsXml.push(`<row r="${r}">${textCell(`A${r}`, line, STYLE.default)}</row>`);
-  });
+  if (title) {
+    rowsXml.push(`<row r="1">${textCell('A1', title, STYLE.title)}</row>`);
+    info.forEach((line, i) => {
+      const r = 2 + i;
+      rowsXml.push(`<row r="${r}">${textCell(`A${r}`, line, STYLE.default)}</row>`);
+    });
+  }
 
   rowsXml.push(
     `<row r="${headerRow}" ht="22" customHeight="1">${columns

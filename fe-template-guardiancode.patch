@@ -1,0 +1,22 @@
+diff --git a/src/data/importTemplates.js b/src/data/importTemplates.js
+index c2cf539..5128554 100644
+--- a/src/data/importTemplates.js
++++ b/src/data/importTemplates.js
+@@ -21,7 +21,7 @@ export const IMPORT_TEMPLATES = {
+     columns: [
+       { header: 'GuardianCode', required: true, hint: 'Kode unik, maksimal 30 karakter.' },
+       { header: 'FullName', required: true, hint: 'Nama lengkap. Tidak boleh sama dengan wali yang sudah ada.' },
+-      { header: 'PhoneNumber', required: true, hint: 'Nomor telepon. Dipakai untuk mencocokkan wali saat impor siswa.' },
++      { header: 'PhoneNumber', required: true, hint: 'Nomor telepon wali.' },
+       { header: 'Email', hint: 'Opsional.' },
+       { header: 'Address', hint: 'Opsional.' },
+       { header: 'Relationship', required: true, hint: 'Ayah, Bapak, Ibu, Mama, atau Wali.' },
+@@ -43,7 +43,7 @@ export const IMPORT_TEMPLATES = {
+       { header: 'Address', hint: 'Opsional.' },
+       { header: 'PhotoUrl', hint: 'Opsional.' },
+       { header: 'ClassRoomCode', required: true, hint: 'Kode kelas pada tahun ajaran yang dipilih.' },
+-      { header: 'GuardianPhone', required: true, hint: 'Harus sama dengan nomor telepon wali yang sudah terdaftar.' },
++      { header: 'GuardianCode', required: true, hint: 'Kode Wali (GuardianCode) yang sudah terdaftar di tab Wali Murid, bukan nomor telepon.' },
+       { header: 'Status', required: true, hint: 'Aktif atau Tidak Aktif.' },
+       { header: 'EnrollmentDate', required: true, hint: 'Format yyyy-MM-dd, mis. 2026-07-13.' },
+     ],
