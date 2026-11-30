@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Users, UserCheck, AlertTriangle, ClipboardCheck, Search, Bell } from 'lucide-react';
+import { Users, UserCheck, AlertTriangle, ClipboardCheck, Search } from 'lucide-react';
+import NotificationBell from '../components/layout/NotificationBell';
+import useAuth from '../hooks/useAuth';
+import { roleLabel } from '../utils/roles';
 import StatCard from '../components/dashboard/StatCard';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorState from '../components/common/ErrorState';
@@ -77,6 +80,7 @@ function buildStats(o) {
 }
 
 export default function Dashboard() {
+  const { user } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const keyword = useDebounce(searchTerm.trim());
@@ -119,9 +123,7 @@ export default function Dashboard() {
         {/* Kanan: Notification & Profile */}
         <div className="flex items-center gap-3">
           {/* Notification Bell */}
-          <button className="relative p-2 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition">
-            <Bell size={20} className="text-gray-600" />
-          </button>
+          <NotificationBell />
 
           {/* Profile dengan Avatar Inisial */}
           <div className="flex items-center gap-3 bg-white px-3 py-2 rounded-lg border border-gray-200">
@@ -131,8 +133,8 @@ export default function Dashboard() {
                 className="w-10 h-10 rounded-full object-cover"
             />
             <div>
-              <p className="text-sm font-semibold text-gray-800">Administrator</p>
-              <p className="text-xs text-gray-400">Admin</p>
+              <p className="text-sm font-semibold text-gray-800">{user?.fullName ?? 'Administrator'}</p>
+              <p className="text-xs text-gray-400">{roleLabel(user?.role)}</p>
             </div>
           </div>
         </div>

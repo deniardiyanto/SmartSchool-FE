@@ -1,0 +1,959 @@
+From 4b11b30660f468d93b113677c17602883ebd5951 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 11:08:00 +0700
+Subject: [PATCH] Login/logout memakai api/auth/login dan lonceng notifikasi
+ aktivitas
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ src/App.jsx                                |  84 ++++---
+ src/components/auth/ProtectedRoute.jsx     |  24 ++
+ src/components/layout/NotificationBell.jsx | 241 +++++++++++++++++++++
+ src/components/layout/Sidebar.jsx          |  28 ++-
+ src/context/AuthProvider.jsx               |  62 ++++++
+ src/context/authContext.js                 |   3 +
+ src/hooks/useAuth.js                       |   8 +
+ src/pages/Dashboard.jsx                    |  14 +-
+ src/pages/Login.jsx                        | 127 +++++++++++
+ src/services/api.js                        |  21 ++
+ src/services/authService.js                |  10 +
+ src/services/dashboardService.js           |   3 +
+ src/utils/authStorage.js                   |  43 ++++
+ src/utils/format.js                        |  13 +-
+ src/utils/roles.js                         |  33 +++
+ 15 files changed, 662 insertions(+), 52 deletions(-)
+ create mode 100644 src/components/auth/ProtectedRoute.jsx
+ create mode 100644 src/components/layout/NotificationBell.jsx
+ create mode 100644 src/context/AuthProvider.jsx
+ create mode 100644 src/context/authContext.js
+ create mode 100644 src/hooks/useAuth.js
+ create mode 100644 src/pages/Login.jsx
+ create mode 100644 src/services/authService.js
+ create mode 100644 src/utils/authStorage.js
+ create mode 100644 src/utils/roles.js
+
+diff --git a/src/App.jsx b/src/App.jsx
+index b7f656e..d5c7e16 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -1,5 +1,8 @@
+ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
++import AuthProvider from './context/AuthProvider';
++import ProtectedRoute from './components/auth/ProtectedRoute';
+ import Layout from './components/layout/Layout';
++import Login from './pages/Login';
+ import Dashboard from './pages/Dashboard';
+ import ScanDashboard from './pages/ScanDashboard';
+ import WaliDashboard from './pages/WaliDashboard';
+@@ -8,14 +11,16 @@ import WaliPoin from './pages/WaliPoin';
+ import Students from './pages/Students';
+ import Attendance from './pages/Attendance';
+ import Violations from './pages/Violations';
++import Reports from './pages/Reports';
++import Settings from './pages/Settings';
++import Help from './pages/Help';
++import useAuth from './hooks/useAuth';
++import { ROLES, homePathForRole } from './utils/roles';
+ import { ChevronLeft } from 'lucide-react';
+ 
+ // Placeholder untuk halaman lain
+ const Kaih = () => <div className="p-4 text-gray-500">Halaman KAIH (coming soon)</div>;
+ const Announcements = () => <div className="p-4 text-gray-500">Halaman Pengumuman (coming soon)</div>;
+-const Reports = () => <div className="p-4 text-gray-500">Halaman Laporan (coming soon)</div>;
+-const Settings = () => <div className="p-4 text-gray-500">Halaman Pengaturan (coming soon)</div>;
+-const Help = () => <div className="p-4 text-gray-500">Halaman Bantuan (coming soon)</div>;
+ 
+ // Placeholder untuk KAIH dan Profil Wali
+ const WaliKaih = () => (
+@@ -50,40 +55,53 @@ const WaliProfil = () => (
+   </div>
+ );
+ 
++// "/" -> halaman sesuai role bila sudah login, selain itu ke /login
++function RootRedirect() {
++  const { isAuthenticated, user } = useAuth();
++  const target = isAuthenticated ? homePathForRole(user?.role) : null;
++  return <Navigate to={target ?? '/login'} replace />;
++}
++
+ function App() {
+   return (
+     <BrowserRouter>
+-      <Routes>
+-        {/* Redirect root ke /admin */}
+-        <Route path="/" element={<Navigate to="/admin" replace />} />
+-        
+-        {/* Admin */}
+-        <Route path="/admin" element={<Layout><Dashboard /></Layout>} />
+-        <Route path="/admin/students" element={<Layout><Students /></Layout>} />
+-        <Route path="/admin/attendance" element={<Layout><Attendance /></Layout>} />
+-        <Route path="/admin/violations" element={<Layout><Violations /></Layout>} />
+-        <Route path="/admin/kaih" element={<Layout><Kaih /></Layout>} />
+-        <Route path="/admin/announcements" element={<Layout><Announcements /></Layout>} />
+-        <Route path="/admin/reports" element={<Layout><Reports /></Layout>} />
+-        <Route path="/admin/settings" element={<Layout><Settings /></Layout>} />
+-        <Route path="/admin/help" element={<Layout><Help /></Layout>} />
+-        
+-        {/* Petugas Scan */}
+-        <Route path="/scan" element={<Layout><ScanDashboard /></Layout>} />
+-        <Route path="/scan/checkin" element={<Layout><ScanDashboard /></Layout>} />
+-        <Route path="/scan/students" element={<Layout><Students /></Layout>} />
+-        <Route path="/scan/attendance" element={<Layout><Attendance /></Layout>} />
+-        <Route path="/scan/activities" element={<Layout><ScanDashboard /></Layout>} />
+-        
+-        {/* Wali Murid */}
+-        <Route path="/wali" element={<WaliDashboard />} />
+-        <Route path="/wali/presensi" element={<WaliPresensi />} />
+-        <Route path="/wali/poin" element={<WaliPoin />} />
+-        <Route path="/wali/kaih" element={<WaliKaih />} />
+-        <Route path="/wali/profil" element={<WaliProfil />} />
+-      </Routes>
++      <AuthProvider>
++        <Routes>
++          <Route path="/" element={<RootRedirect />} />
++          <Route path="/login" element={<Login />} />
++
++          {/* Admin (wajib login sebagai ADMIN) */}
++          <Route element={<ProtectedRoute roles={[ROLES.ADMIN]} />}>
++            <Route path="/admin" element={<Layout><Dashboard /></Layout>} />
++            <Route path="/admin/students" element={<Layout><Students /></Layout>} />
++            <Route path="/admin/attendance" element={<Layout><Attendance /></Layout>} />
++            <Route path="/admin/violations" element={<Layout><Violations /></Layout>} />
++            <Route path="/admin/kaih" element={<Layout><Kaih /></Layout>} />
++            <Route path="/admin/announcements" element={<Layout><Announcements /></Layout>} />
++            <Route path="/admin/reports" element={<Layout><Reports /></Layout>} />
++            <Route path="/admin/settings" element={<Layout><Settings /></Layout>} />
++            <Route path="/admin/help" element={<Layout><Help /></Layout>} />
++          </Route>
++
++          {/* Petugas Scan (wajib login sebagai SCAN_OFFICER) */}
++          <Route element={<ProtectedRoute roles={[ROLES.SCAN_OFFICER]} />}>
++            <Route path="/scan" element={<Layout><ScanDashboard /></Layout>} />
++            <Route path="/scan/checkin" element={<Layout><ScanDashboard /></Layout>} />
++            <Route path="/scan/students" element={<Layout><Students /></Layout>} />
++            <Route path="/scan/attendance" element={<Layout><Attendance /></Layout>} />
++            <Route path="/scan/activities" element={<Layout><ScanDashboard /></Layout>} />
++          </Route>
++
++          {/* Wali Murid: belum dijaga karena login wali hanya lewat aplikasi mobile */}
++          <Route path="/wali" element={<WaliDashboard />} />
++          <Route path="/wali/presensi" element={<WaliPresensi />} />
++          <Route path="/wali/poin" element={<WaliPoin />} />
++          <Route path="/wali/kaih" element={<WaliKaih />} />
++          <Route path="/wali/profil" element={<WaliProfil />} />
++        </Routes>
++      </AuthProvider>
+     </BrowserRouter>
+   );
+ }
+ 
+-export default App;
+\ No newline at end of file
++export default App;
+diff --git a/src/components/auth/ProtectedRoute.jsx b/src/components/auth/ProtectedRoute.jsx
+new file mode 100644
+index 0000000..fc33c88
+--- /dev/null
++++ b/src/components/auth/ProtectedRoute.jsx
+@@ -0,0 +1,24 @@
++import { Navigate, Outlet, useLocation } from 'react-router-dom';
++import useAuth from '../../hooks/useAuth';
++import { homePathForRole, normalizeRole } from '../../utils/roles';
++
++/**
++ * Membatasi route berdasarkan sesi login dan (opsional) role.
++ * Catatan: ini pembatas tampilan di sisi FE saja; keamanan sebenarnya
++ * tetap harus dijaga oleh validasi token di BE.
++ */
++export default function ProtectedRoute({ roles }) {
++  const { isAuthenticated, user } = useAuth();
++  const location = useLocation();
++
++  if (!isAuthenticated) {
++    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
++  }
++
++  if (roles && !roles.includes(normalizeRole(user?.role))) {
++    // Role tidak cocok: arahkan ke halaman miliknya (atau login bila tidak dikenal).
++    return <Navigate to={homePathForRole(user?.role) ?? '/login'} replace />;
++  }
++
++  return <Outlet />;
++}
+diff --git a/src/components/layout/NotificationBell.jsx b/src/components/layout/NotificationBell.jsx
+new file mode 100644
+index 0000000..bd50074
+--- /dev/null
++++ b/src/components/layout/NotificationBell.jsx
+@@ -0,0 +1,241 @@
++import { useCallback, useEffect, useRef, useState } from 'react';
++import { useNavigate } from 'react-router-dom';
++import { AlertTriangle, Bell, CalendarCheck, FileText, Users } from 'lucide-react';
++import ErrorState from '../common/ErrorState';
++import useAuth from '../../hooks/useAuth';
++import { getErrorMessage } from '../../services/api';
++import { getActivities } from '../../services/dashboardService';
++import { parseUtc, timeAgo } from '../../utils/format';
++
++const LIMIT = 10;
++const POLL_MS = 60_000;
++
++const TYPE_ICON = {
++  student_created: Users,
++  student_imported: Users,
++  attendance_created: CalendarCheck,
++  attendance_updated: CalendarCheck,
++  attendance_closed: CalendarCheck,
++  violation_added: AlertTriangle,
++  point_adjusted: AlertTriangle,
++};
++
++// Status "sudah dibaca" disimpan per akun di browser ini (BE belum punya data baca per user).
++const storageKey = (userId) => `smartschool.notif.lastSeen.${userId ?? 'anon'}`;
++
++function readLastSeen(key) {
++  try {
++    const raw = localStorage.getItem(key);
++    if (raw === null) return null;
++    const n = Number(raw);
++    return Number.isFinite(n) ? n : null;
++  } catch {
++    return null;
++  }
++}
++
++function writeLastSeen(key, value) {
++  try {
++    localStorage.setItem(key, String(value));
++  } catch {
++    // diabaikan: badge hanya bertahan selama halaman terbuka
++  }
++}
++
++const timeOf = (item) => parseUtc(item.occurredAt).getTime();
++const latestTime = (items) => items.reduce((max, i) => Math.max(max, timeOf(i) || 0), 0);
++
++export default function NotificationBell() {
++  const navigate = useNavigate();
++  const { user } = useAuth();
++  const key = storageKey(user?.id);
++
++  const [items, setItems] = useState([]);
++  const [loading, setLoading] = useState(true);
++  const [error, setError] = useState(null);
++  const [open, setOpenState] = useState(false);
++  const [highlightFrom, setHighlightFrom] = useState(0);
++
++  const lastSeenRef = useRef(readLastSeen(key));
++  const [lastSeen, setLastSeen] = useState(lastSeenRef.current);
++  const openRef = useRef(false);
++  const rootRef = useRef(null);
++
++  const commitLastSeen = useCallback(
++    (value) => {
++      lastSeenRef.current = value;
++      setLastSeen(value);
++      writeLastSeen(key, value);
++    },
++    [key],
++  );
++
++  const setOpen = useCallback((next) => {
++    openRef.current = next;
++    setOpenState(next);
++  }, []);
++
++  const fetchItems = useCallback(
++    async (signal) => {
++      try {
++        const data = (await getActivities(LIMIT, signal)) ?? [];
++        setItems(data);
++        setError(null);
++
++        const latest = latestTime(data);
++        if (lastSeenRef.current === null) {
++          // Pertama kali di browser ini: aktivitas yang sudah ada dianggap terbaca.
++          commitLastSeen(latest);
++        } else if (openRef.current && latest > lastSeenRef.current) {
++          // Dropdown sedang terbuka: yang masuk sekarang langsung terbaca.
++          commitLastSeen(latest);
++        }
++      } catch (err) {
++        if (signal?.aborted) return;
++        setError(getErrorMessage(err));
++      } finally {
++        setLoading(false);
++      }
++    },
++    [commitLastSeen],
++  );
++
++  // Ambil saat dimuat, lalu polling tiap 60 detik (dilewati saat tab tidak terlihat).
++  useEffect(() => {
++    const controller = new AbortController();
++    fetchItems(controller.signal);
++    const timer = setInterval(() => {
++      if (!document.hidden) fetchItems(controller.signal);
++    }, POLL_MS);
++
++    return () => {
++      controller.abort();
++      clearInterval(timer);
++    };
++  }, [fetchItems]);
++
++  // Tutup saat klik di luar atau menekan Esc.
++  useEffect(() => {
++    if (!open) return undefined;
++
++    const onMouseDown = (e) => {
++      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
++    };
++    const onKeyDown = (e) => {
++      if (e.key === 'Escape') setOpen(false);
++    };
++
++    document.addEventListener('mousedown', onMouseDown);
++    document.addEventListener('keydown', onKeyDown);
++    return () => {
++      document.removeEventListener('mousedown', onMouseDown);
++      document.removeEventListener('keydown', onKeyDown);
++    };
++  }, [open, setOpen]);
++
++  const unreadCount =
++    open || lastSeen === null ? 0 : items.filter((i) => timeOf(i) > lastSeen).length;
++
++  const handleToggle = () => {
++    if (open) {
++      setOpen(false);
++      return;
++    }
++    // Simpan batas lama agar item baru tetap ditandai selama dropdown terbuka.
++    setHighlightFrom(lastSeenRef.current ?? 0);
++    const latest = latestTime(items);
++    if (latest > (lastSeenRef.current ?? 0)) commitLastSeen(latest);
++    setOpen(true);
++    fetchItems();
++  };
++
++  const handleItemClick = (item) => {
++    setOpen(false);
++    if (item.link) navigate(item.link);
++  };
++
++  return (
++    <div className="relative" ref={rootRef}>
++      <button
++        type="button"
++        onClick={handleToggle}
++        aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'}
++        aria-haspopup="true"
++        aria-expanded={open}
++        className="relative p-2 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition"
++      >
++        <Bell size={20} className="text-gray-600" />
++        {unreadCount > 0 && (
++          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center bg-red-500 text-white text-[10px] font-semibold rounded-full">
++            {unreadCount > 9 ? '9+' : unreadCount}
++          </span>
++        )}
++      </button>
++
++      {open && (
++        <div className="absolute right-0 mt-2 w-96 max-w-[90vw] bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
++          <div className="px-4 py-3 border-b border-gray-100">
++            <p className="text-sm font-semibold text-gray-800">Notifikasi</p>
++            <p className="text-xs text-gray-400">Aktivitas terbaru sekolah</p>
++          </div>
++
++          <div className="max-h-96 overflow-y-auto">
++            {error && (
++              <div className="p-3">
++                <ErrorState message={error} onRetry={() => fetchItems()} />
++              </div>
++            )}
++
++            {!error && loading && items.length === 0 && (
++              <p className="px-4 py-6 text-sm text-center text-gray-400">Memuat...</p>
++            )}
++
++            {!error && !loading && items.length === 0 && (
++              <p className="px-4 py-6 text-sm text-center text-gray-400">
++                Belum ada aktivitas.
++              </p>
++            )}
++
++            {items.length > 0 && (
++              <ul className="divide-y divide-gray-50">
++                {items.map((item) => {
++                  const Icon = TYPE_ICON[item.type] ?? FileText;
++                  const isNew = timeOf(item) > highlightFrom;
++
++                  return (
++                    <li key={item.id}>
++                      <button
++                        type="button"
++                        onClick={() => handleItemClick(item)}
++                        className={`w-full flex items-start gap-3 px-4 py-3 text-left transition hover:bg-gray-50 ${
++                          isNew ? 'bg-blue-50/60' : ''
++                        }`}
++                      >
++                        <span className="mt-0.5 w-8 h-8 flex-shrink-0 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
++                          <Icon size={16} />
++                        </span>
++                        <span className="flex-1 min-w-0">
++                          <span className="block text-sm font-medium text-gray-800 truncate">
++                            {item.title}
++                          </span>
++                          {item.description && (
++                            <span className="block text-xs text-gray-500 truncate">
++                              {item.description}
++                            </span>
++                          )}
++                          <span className="block text-xs text-gray-400 mt-0.5">
++                            {timeAgo(item.occurredAt)}
++                          </span>
++                        </span>
++                      </button>
++                    </li>
++                  );
++                })}
++              </ul>
++            )}
++          </div>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/src/components/layout/Sidebar.jsx b/src/components/layout/Sidebar.jsx
+index 917fefc..66c3c41 100644
+--- a/src/components/layout/Sidebar.jsx
++++ b/src/components/layout/Sidebar.jsx
+@@ -3,7 +3,8 @@ import {
+   FileText, Megaphone, FileBarChart, Settings, HelpCircle,
+   LogOut, QrCode, Award, Home, User
+ } from 'lucide-react';
+-import { NavLink, useLocation } from 'react-router-dom';
++import { NavLink, useLocation, useNavigate } from 'react-router-dom';
++import useAuth from '../../hooks/useAuth';
+ 
+ // Menu untuk Admin
+ const adminMenuItems = [
+@@ -42,7 +43,14 @@ const waliMenuItems = [
+ 
+ export default function Sidebar() {
+   const location = useLocation();
+-  
++  const navigate = useNavigate();
++  const { user, logout } = useAuth();
++
++  const handleLogout = () => {
++    logout();
++    navigate('/login', { replace: true });
++  };
++
+   // Deteksi role berdasarkan URL
+   const isScanRoute = location.pathname.startsWith('/scan');
+   const isWaliRoute = location.pathname.startsWith('/wali');
+@@ -68,6 +76,10 @@ export default function Sidebar() {
+     avatarInitial = 'W';
+   }
+ 
++  // Tampilkan akun yang sedang login (bila ada) menggantikan label bawaan.
++  const displayName = user?.fullName || roleLabel;
++  const displayInitial = (displayName || avatarInitial).trim().charAt(0).toUpperCase();
++
+   return (
+     <aside className="w-64 bg-[#1a2332] min-h-screen flex flex-col">
+       {/* ============ LOGO / HEADER SEKOLAH ============ */}
+@@ -88,7 +100,7 @@ export default function Sidebar() {
+         <div className="bg-[#2a3444] rounded-lg px-3 py-2">
+           <p className="text-xs text-gray-400">Login sebagai</p>
+           <p className="text-sm font-semibold text-white">{roleLabel}</p>
+-          <p className="text-xs text-gray-400">{roleSubLabel}</p>
++          <p className="text-xs text-gray-400 truncate">{user?.username ?? roleSubLabel}</p>
+         </div>
+       </div>
+ 
+@@ -117,19 +129,17 @@ export default function Sidebar() {
+         {/* Profile */}
+         <div className="flex items-center gap-3 mb-3">
+           <div className={`w-10 h-10 rounded-full bg-gradient-to-br ${avatarColor} flex items-center justify-center text-white font-bold text-sm`}>
+-            {avatarInitial}
++            {displayInitial}
+           </div>
+           <div className="flex-1 min-w-0">
+-            <p className="text-sm font-semibold text-white truncate">{roleLabel}</p>
+-            <p className="text-xs text-gray-400">{roleSubLabel}</p>
++            <p className="text-sm font-semibold text-white truncate">{displayName}</p>
++            <p className="text-xs text-gray-400">{roleLabel}</p>
+           </div>
+         </div>
+         
+         {/* Logout Button */}
+         <button 
+-          onClick={() => {
+-            console.log('Logout clicked');
+-          }}
++          onClick={handleLogout}
+           className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-all duration-200"
+         >
+           <LogOut size={20} className="flex-shrink-0" />
+diff --git a/src/context/AuthProvider.jsx b/src/context/AuthProvider.jsx
+new file mode 100644
+index 0000000..20140ac
+--- /dev/null
++++ b/src/context/AuthProvider.jsx
+@@ -0,0 +1,62 @@
++import { useCallback, useEffect, useMemo, useState } from 'react';
++import { AuthContext } from './authContext';
++import { login as loginRequest } from '../services/authService';
++import { clearAuth, loadAuth, saveAuth, UNAUTHORIZED_EVENT } from '../utils/authStorage';
++import { parseUtc } from '../utils/format';
++
++export default function AuthProvider({ children }) {
++  const [auth, setAuth] = useState(() => loadAuth());
++
++  const logout = useCallback(() => {
++    clearAuth();
++    setAuth(null);
++  }, []);
++
++  const login = useCallback(async (username, password) => {
++    const data = await loginRequest({ username, password });
++    const next = {
++      token: data.token,
++      expiresAt: data.expiresAt,
++      user: {
++        id: data.userId,
++        username: data.username,
++        fullName: data.fullName,
++        role: data.role,
++      },
++    };
++    saveAuth(next);
++    setAuth(next);
++    return next.user;
++  }, []);
++
++  // Sesi dibatalkan oleh interceptor axios saat API membalas 401.
++  useEffect(() => {
++    window.addEventListener(UNAUTHORIZED_EVENT, logout);
++    return () => window.removeEventListener(UNAUTHORIZED_EVENT, logout);
++  }, [logout]);
++
++  // Keluar otomatis ketika token kedaluwarsa.
++  const expiresAt = auth?.expiresAt;
++  useEffect(() => {
++    if (!expiresAt) return undefined;
++    const remaining = parseUtc(expiresAt).getTime() - Date.now();
++    if (Number.isNaN(remaining)) return undefined;
++
++    // setTimeout tidak boleh lebih dari 2^31-1 ms.
++    const timer = setTimeout(logout, Math.min(Math.max(remaining, 0), 2147483647));
++    return () => clearTimeout(timer);
++  }, [expiresAt, logout]);
++
++  const value = useMemo(
++    () => ({
++      user: auth?.user ?? null,
++      token: auth?.token ?? null,
++      isAuthenticated: Boolean(auth?.token),
++      login,
++      logout,
++    }),
++    [auth, login, logout],
++  );
++
++  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
++}
+diff --git a/src/context/authContext.js b/src/context/authContext.js
+new file mode 100644
+index 0000000..a3e3c7d
+--- /dev/null
++++ b/src/context/authContext.js
+@@ -0,0 +1,3 @@
++import { createContext } from 'react';
++
++export const AuthContext = createContext(null);
+diff --git a/src/hooks/useAuth.js b/src/hooks/useAuth.js
+new file mode 100644
+index 0000000..d7769bf
+--- /dev/null
++++ b/src/hooks/useAuth.js
+@@ -0,0 +1,8 @@
++import { useContext } from 'react';
++import { AuthContext } from '../context/authContext';
++
++export default function useAuth() {
++  const ctx = useContext(AuthContext);
++  if (!ctx) throw new Error('useAuth harus dipakai di dalam <AuthProvider>.');
++  return ctx;
++}
+diff --git a/src/pages/Dashboard.jsx b/src/pages/Dashboard.jsx
+index edf165a..a591e32 100644
+--- a/src/pages/Dashboard.jsx
++++ b/src/pages/Dashboard.jsx
+@@ -1,5 +1,8 @@
+ import { useState } from 'react';
+-import { Users, UserCheck, AlertTriangle, ClipboardCheck, Search, Bell } from 'lucide-react';
++import { Users, UserCheck, AlertTriangle, ClipboardCheck, Search } from 'lucide-react';
++import NotificationBell from '../components/layout/NotificationBell';
++import useAuth from '../hooks/useAuth';
++import { roleLabel } from '../utils/roles';
+ import StatCard from '../components/dashboard/StatCard';
+ import LoadingSpinner from '../components/common/LoadingSpinner';
+ import ErrorState from '../components/common/ErrorState';
+@@ -77,6 +80,7 @@ function buildStats(o) {
+ }
+ 
+ export default function Dashboard() {
++  const { user } = useAuth();
+   const [searchTerm, setSearchTerm] = useState('');
+   const [page, setPage] = useState(1);
+   const keyword = useDebounce(searchTerm.trim());
+@@ -119,9 +123,7 @@ export default function Dashboard() {
+         {/* Kanan: Notification & Profile */}
+         <div className="flex items-center gap-3">
+           {/* Notification Bell */}
+-          <button className="relative p-2 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition">
+-            <Bell size={20} className="text-gray-600" />
+-          </button>
++          <NotificationBell />
+ 
+           {/* Profile dengan Avatar Inisial */}
+           <div className="flex items-center gap-3 bg-white px-3 py-2 rounded-lg border border-gray-200">
+@@ -131,8 +133,8 @@ export default function Dashboard() {
+                 className="w-10 h-10 rounded-full object-cover"
+             />
+             <div>
+-              <p className="text-sm font-semibold text-gray-800">Administrator</p>
+-              <p className="text-xs text-gray-400">Admin</p>
++              <p className="text-sm font-semibold text-gray-800">{user?.fullName ?? 'Administrator'}</p>
++              <p className="text-xs text-gray-400">{roleLabel(user?.role)}</p>
+             </div>
+           </div>
+         </div>
+diff --git a/src/pages/Login.jsx b/src/pages/Login.jsx
+new file mode 100644
+index 0000000..dbc19bb
+--- /dev/null
++++ b/src/pages/Login.jsx
+@@ -0,0 +1,127 @@
++import { useState } from 'react';
++import { Navigate, useLocation, useNavigate } from 'react-router-dom';
++import { AlertCircle, Eye, EyeOff, Lock, User } from 'lucide-react';
++import useAuth from '../hooks/useAuth';
++import { getErrorMessage } from '../services/api';
++import { homePathForRole } from '../utils/roles';
++
++export default function Login() {
++  const { isAuthenticated, user, login } = useAuth();
++  const navigate = useNavigate();
++  const location = useLocation();
++
++  const [username, setUsername] = useState('');
++  const [password, setPassword] = useState('');
++  const [showPassword, setShowPassword] = useState(false);
++  const [submitting, setSubmitting] = useState(false);
++  const [error, setError] = useState(null);
++
++  // Sudah login: langsung ke halaman sesuai role.
++  const existingHome = isAuthenticated ? homePathForRole(user?.role) : null;
++  if (existingHome) return <Navigate to={existingHome} replace />;
++
++  const handleSubmit = async (e) => {
++    e.preventDefault();
++    if (submitting) return;
++
++    // Aturan yang sama dengan LoginValidator di BE.
++    if (!username.trim()) return setError('Username wajib diisi.');
++    if (password.length < 6) return setError('Password minimal 6 karakter.');
++
++    setSubmitting(true);
++    setError(null);
++    try {
++      const loggedIn = await login(username.trim(), password);
++      const home = homePathForRole(loggedIn.role) ?? '/login';
++
++      // Kembali ke halaman yang dituju sebelumnya bila masih satu area dengan role-nya.
++      const from = location.state?.from;
++      navigate(from && from.startsWith(home) ? from : home, { replace: true });
++    } catch (err) {
++      setError(getErrorMessage(err));
++      setSubmitting(false);
++    }
++  };
++
++  return (
++    <div className="min-h-screen bg-[#f0f2f5] flex items-center justify-center px-4">
++      <div className="w-full max-w-sm bg-white rounded-2xl shadow-lg border border-gray-100 p-8">
++        <div className="flex items-center gap-3 mb-6">
++          <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-700 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/20">
++            <span className="text-white font-bold text-lg">SM</span>
++          </div>
++          <div>
++            <h1 className="text-lg font-bold text-gray-800 leading-tight">CMS Sekolah</h1>
++            <p className="text-xs text-gray-400">SMAN 1 Kota Mungkid</p>
++          </div>
++        </div>
++
++        <h2 className="text-xl font-semibold text-gray-800">Masuk</h2>
++        <p className="text-sm text-gray-500 mb-5">Gunakan akun Admin atau Petugas Scan.</p>
++
++        {error && (
++          <div
++            role="alert"
++            className="flex items-start gap-2 bg-red-50 border border-red-100 text-red-700 rounded-lg px-3 py-2 text-sm mb-4"
++          >
++            <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
++            <span>{error}</span>
++          </div>
++        )}
++
++        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
++          <div>
++            <label htmlFor="username" className="block text-sm font-medium text-gray-700 mb-1">
++              Username
++            </label>
++            <div className="relative">
++              <User size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
++              <input
++                id="username"
++                type="text"
++                autoComplete="username"
++                autoFocus
++                value={username}
++                onChange={(e) => setUsername(e.target.value)}
++                className="w-full pl-10 pr-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
++              />
++            </div>
++          </div>
++
++          <div>
++            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
++              Password
++            </label>
++            <div className="relative">
++              <Lock size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
++              <input
++                id="password"
++                type={showPassword ? 'text' : 'password'}
++                autoComplete="current-password"
++                value={password}
++                onChange={(e) => setPassword(e.target.value)}
++                className="w-full pl-10 pr-10 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
++              />
++              <button
++                type="button"
++                onClick={() => setShowPassword((v) => !v)}
++                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
++                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
++              >
++                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
++              </button>
++            </div>
++          </div>
++
++          <button
++            type="submit"
++            disabled={submitting}
++            className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition"
++          >
++            {submitting ? 'Memproses...' : 'Masuk'}
++          </button>
++        </form>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/services/api.js b/src/services/api.js
+index 8fc7559..27b6115 100644
+--- a/src/services/api.js
++++ b/src/services/api.js
+@@ -1,4 +1,5 @@
+ import axios from 'axios';
++import { clearAuth, getToken, UNAUTHORIZED_EVENT } from '../utils/authStorage';
+ 
+ // VITE_API_URL berisi host saja (mis. http://localhost:5075); prefix /api ditambahkan di sini.
+ const host = (import.meta.env.VITE_API_URL || 'http://localhost:5075').replace(/\/+$/, '');
+@@ -8,6 +9,26 @@ const api = axios.create({
+   timeout: 15000,
+ });
+ 
++// Sertakan token login pada setiap request.
++api.interceptors.request.use((config) => {
++  const token = getToken();
++  if (token) config.headers.Authorization = `Bearer ${token}`;
++  return config;
++});
++
++// 401 selain dari halaman login berarti sesi habis: hapus sesi dan beri tahu aplikasi.
++api.interceptors.response.use(
++  (response) => response,
++  (error) => {
++    const isLoginCall = error?.config?.url?.includes('/auth/login');
++    if (error?.response?.status === 401 && !isLoginCall) {
++      clearAuth();
++      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
++    }
++    return Promise.reject(error);
++  },
++);
++
+ /**
+  * Ambil pesan error yang ramah dari response ApiResponse<T>
+  * ({ success, message, data, errors }) atau dari error jaringan.
+diff --git a/src/services/authService.js b/src/services/authService.js
+new file mode 100644
+index 0000000..1ae98a5
+--- /dev/null
++++ b/src/services/authService.js
+@@ -0,0 +1,10 @@
++import api, { unwrap } from './api';
++
++// Enum ClientType di BE: WEB = 1, MOBILE = 2. FE ini selalu web.
++const CLIENT_TYPE_WEB = 1;
++
++/** POST /auth/login -> { userId, username, fullName, role, clientType, token, expiresAt } */
++export const login = ({ username, password }) =>
++  api
++    .post('/auth/login', { username, password, clientType: CLIENT_TYPE_WEB })
++    .then(unwrap);
+diff --git a/src/services/dashboardService.js b/src/services/dashboardService.js
+index 7859c94..f1348e9 100644
+--- a/src/services/dashboardService.js
++++ b/src/services/dashboardService.js
+@@ -8,3 +8,6 @@ export const getBestClasses = (top = 3, signal) =>
+ 
+ export const getStudentMonitoring = (params, signal) =>
+   api.get('/dashboard/student-monitoring', { params, signal }).then(unwrap);
++
++export const getActivities = (limit = 10, signal) =>
++  api.get('/dashboard/activities', { params: { limit }, signal }).then(unwrap);
+diff --git a/src/utils/authStorage.js b/src/utils/authStorage.js
+new file mode 100644
+index 0000000..f03a5e8
+--- /dev/null
++++ b/src/utils/authStorage.js
+@@ -0,0 +1,43 @@
++import { parseUtc } from './format';
++
++const KEY = 'smartschool.auth';
++
++/** Event yang dikirim saat API membalas 401 (token tidak valid / kedaluwarsa). */
++export const UNAUTHORIZED_EVENT = 'smartschool:unauthorized';
++
++/** Baca sesi tersimpan; mengembalikan null bila kosong, rusak, atau kedaluwarsa. */
++export function loadAuth() {
++  try {
++    const raw = localStorage.getItem(KEY);
++    if (!raw) return null;
++
++    const auth = JSON.parse(raw);
++    if (!auth?.token || !auth?.user) return null;
++
++    if (auth.expiresAt && parseUtc(auth.expiresAt).getTime() <= Date.now()) {
++      localStorage.removeItem(KEY);
++      return null;
++    }
++    return auth;
++  } catch {
++    return null;
++  }
++}
++
++export function saveAuth(auth) {
++  try {
++    localStorage.setItem(KEY, JSON.stringify(auth));
++  } catch {
++    // Penyimpanan tidak tersedia (mis. mode privat); sesi hanya hidup di memori.
++  }
++}
++
++export function clearAuth() {
++  try {
++    localStorage.removeItem(KEY);
++  } catch {
++    // diabaikan
++  }
++}
++
++export const getToken = () => loadAuth()?.token ?? null;
+diff --git a/src/utils/format.js b/src/utils/format.js
+index a3ac562..162e42f 100644
+--- a/src/utils/format.js
++++ b/src/utils/format.js
+@@ -12,18 +12,23 @@ export function formatSigned(n, suffix = '') {
+   return `${sign}${pf.format(Math.abs(n))}${suffix}`;
+ }
+ 
++/** Parse waktu dari server (UTC); tambahkan "Z" bila tidak ada penanda zona. */
++export function parseUtc(isoUtc) {
++  if (!isoUtc) return new Date(NaN);
++  return new Date(/Z|[+-]\d{2}:?\d{2}$/.test(isoUtc) ? isoUtc : `${isoUtc}Z`);
++}
++
+ export function timeAgo(isoUtc) {
+   if (!isoUtc) return '';
+-  // Server mengirim UTC; tambahkan "Z" bila tidak ada penanda zona.
+-  const value = /Z|[+-]\d{2}:?\d{2}$/.test(isoUtc) ? isoUtc : `${isoUtc}Z`;
+-  const diff = Math.floor((Date.now() - new Date(value).getTime()) / 1000);
++  const value = parseUtc(isoUtc);
++  const diff = Math.floor((Date.now() - value.getTime()) / 1000);
+ 
+   if (Number.isNaN(diff)) return '';
+   if (diff < 60) return 'Baru saja';
+   if (diff < 3600) return `${Math.floor(diff / 60)} menit lalu`;
+   if (diff < 86400) return `${Math.floor(diff / 3600)} jam lalu`;
+   if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} hari lalu`;
+-  return new Date(value).toLocaleDateString('id-ID', {
++  return value.toLocaleDateString('id-ID', {
+     day: '2-digit',
+     month: 'short',
+     year: 'numeric',
+diff --git a/src/utils/roles.js b/src/utils/roles.js
+new file mode 100644
+index 0000000..f6d5e39
+--- /dev/null
++++ b/src/utils/roles.js
+@@ -0,0 +1,33 @@
++// Nama role sesuai tabel roles di BE (dibandingkan tanpa peduli huruf besar/kecil).
++export const ROLES = {
++  ADMIN: 'ADMIN',
++  SCAN_OFFICER: 'SCAN_OFFICER',
++  GUARDIAN: 'GUARDIAN',
++};
++
++export const normalizeRole = (role) => (role || '').toUpperCase();
++
++/** Halaman awal tiap role; null bila role tidak dikenal di aplikasi web. */
++export function homePathForRole(role) {
++  switch (normalizeRole(role)) {
++    case ROLES.ADMIN:
++      return '/admin';
++    case ROLES.SCAN_OFFICER:
++      return '/scan';
++    default:
++      return null;
++  }
++}
++
++export function roleLabel(role) {
++  switch (normalizeRole(role)) {
++    case ROLES.ADMIN:
++      return 'Admin';
++    case ROLES.SCAN_OFFICER:
++      return 'Petugas Scan';
++    case ROLES.GUARDIAN:
++      return 'Wali Murid';
++    default:
++      return role || '-';
++  }
++}
+-- 
+2.43.0
+

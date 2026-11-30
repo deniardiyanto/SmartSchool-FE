@@ -12,18 +12,23 @@ export function formatSigned(n, suffix = '') {
   return `${sign}${pf.format(Math.abs(n))}${suffix}`;
 }
 
+/** Parse waktu dari server (UTC); tambahkan "Z" bila tidak ada penanda zona. */
+export function parseUtc(isoUtc) {
+  if (!isoUtc) return new Date(NaN);
+  return new Date(/Z|[+-]\d{2}:?\d{2}$/.test(isoUtc) ? isoUtc : `${isoUtc}Z`);
+}
+
 export function timeAgo(isoUtc) {
   if (!isoUtc) return '';
-  // Server mengirim UTC; tambahkan "Z" bila tidak ada penanda zona.
-  const value = /Z|[+-]\d{2}:?\d{2}$/.test(isoUtc) ? isoUtc : `${isoUtc}Z`;
-  const diff = Math.floor((Date.now() - new Date(value).getTime()) / 1000);
+  const value = parseUtc(isoUtc);
+  const diff = Math.floor((Date.now() - value.getTime()) / 1000);
 
   if (Number.isNaN(diff)) return '';
   if (diff < 60) return 'Baru saja';
   if (diff < 3600) return `${Math.floor(diff / 60)} menit lalu`;
   if (diff < 86400) return `${Math.floor(diff / 3600)} jam lalu`;
   if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} hari lalu`;
-  return new Date(value).toLocaleDateString('id-ID', {
+  return value.toLocaleDateString('id-ID', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',

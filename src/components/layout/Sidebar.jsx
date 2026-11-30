@@ -3,7 +3,8 @@ import {
   FileText, Megaphone, FileBarChart, Settings, HelpCircle,
   LogOut, QrCode, Award, Home, User
 } from 'lucide-react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import useAuth from '../../hooks/useAuth';
 
 // Menu untuk Admin
 const adminMenuItems = [
@@ -42,7 +43,14 @@ const waliMenuItems = [
 
 export default function Sidebar() {
   const location = useLocation();
-  
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
+  };
+
   // Deteksi role berdasarkan URL
   const isScanRoute = location.pathname.startsWith('/scan');
   const isWaliRoute = location.pathname.startsWith('/wali');
@@ -68,6 +76,10 @@ export default function Sidebar() {
     avatarInitial = 'W';
   }
 
+  // Tampilkan akun yang sedang login (bila ada) menggantikan label bawaan.
+  const displayName = user?.fullName || roleLabel;
+  const displayInitial = (displayName || avatarInitial).trim().charAt(0).toUpperCase();
+
   return (
     <aside className="w-64 bg-[#1a2332] min-h-screen flex flex-col">
       {/* ============ LOGO / HEADER SEKOLAH ============ */}
@@ -88,7 +100,7 @@ export default function Sidebar() {
         <div className="bg-[#2a3444] rounded-lg px-3 py-2">
           <p className="text-xs text-gray-400">Login sebagai</p>
           <p className="text-sm font-semibold text-white">{roleLabel}</p>
-          <p className="text-xs text-gray-400">{roleSubLabel}</p>
+          <p className="text-xs text-gray-400 truncate">{user?.username ?? roleSubLabel}</p>
         </div>
       </div>
 
@@ -117,19 +129,17 @@ export default function Sidebar() {
         {/* Profile */}
         <div className="flex items-center gap-3 mb-3">
           <div className={`w-10 h-10 rounded-full bg-gradient-to-br ${avatarColor} flex items-center justify-center text-white font-bold text-sm`}>
-            {avatarInitial}
+            {displayInitial}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-white truncate">{roleLabel}</p>
-            <p className="text-xs text-gray-400">{roleSubLabel}</p>
+            <p className="text-sm font-semibold text-white truncate">{displayName}</p>
+            <p className="text-xs text-gray-400">{roleLabel}</p>
           </div>
         </div>
         
         {/* Logout Button */}
         <button 
-          onClick={() => {
-            console.log('Logout clicked');
-          }}
+          onClick={handleLogout}
           className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-all duration-200"
         >
           <LogOut size={20} className="flex-shrink-0" />

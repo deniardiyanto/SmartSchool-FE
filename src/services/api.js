@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearAuth, getToken, UNAUTHORIZED_EVENT } from '../utils/authStorage';
 
 // VITE_API_URL berisi host saja (mis. http://localhost:5075); prefix /api ditambahkan di sini.
 const host = (import.meta.env.VITE_API_URL || 'http://localhost:5075').replace(/\/+$/, '');
@@ -7,6 +8,26 @@ const api = axios.create({
   baseURL: `${host}/api`,
   timeout: 15000,
 });
+
+// Sertakan token login pada setiap request.
+api.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
+// 401 selain dari halaman login berarti sesi habis: hapus sesi dan beri tahu aplikasi.
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const isLoginCall = error?.config?.url?.includes('/auth/login');
+    if (error?.response?.status === 401 && !isLoginCall) {
+      clearAuth();
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+    return Promise.reject(error);
+  },
+);
 
 /**
  * Ambil pesan error yang ramah dari response ApiResponse<T>

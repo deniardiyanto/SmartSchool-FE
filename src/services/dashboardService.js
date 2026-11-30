@@ -8,3 +8,6 @@ export const getBestClasses = (top = 3, signal) =>
 
 export const getStudentMonitoring = (params, signal) =>
   api.get('/dashboard/student-monitoring', { params, signal }).then(unwrap);
+
+export const getActivities = (limit = 10, signal) =>
+  api.get('/dashboard/activities', { params: { limit }, signal }).then(unwrap);

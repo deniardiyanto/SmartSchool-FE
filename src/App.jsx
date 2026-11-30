@@ -1,28 +1,26 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import AuthProvider from './context/AuthProvider';
+import ProtectedRoute from './components/auth/ProtectedRoute';
 import Layout from './components/layout/Layout';
+import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import ScanDashboard from './pages/ScanDashboard';
 import WaliDashboard from './pages/WaliDashboard';
 import WaliPresensi from './pages/WaliPresensi';
 import WaliPoin from './pages/WaliPoin';
-import WaliLogin from './pages/WaliLogin';
 import Students from './pages/Students';
 import Attendance from './pages/Attendance';
 import Violations from './pages/Violations';
-import Settings from './pages/Settings';
 import Reports from './pages/Reports';
+import Settings from './pages/Settings';
 import Help from './pages/Help';
+import useAuth from './hooks/useAuth';
+import { ROLES, homePathForRole } from './utils/roles';
 import { ChevronLeft } from 'lucide-react';
 
 // Placeholder untuk halaman lain
-// const Students = () => <div className="p-4 text-gray-500">Halaman Data Siswa (coming soon)</div>;
-// const Attendance = () => <div className="p-4 text-gray-500">Halaman Presensi (coming soon)</div>;
-// const Violations = () => <div className="p-4 text-gray-500">Halaman Poin Pelanggaran (coming soon)</div>;
 const Kaih = () => <div className="p-4 text-gray-500">Halaman KAIH (coming soon)</div>;
-// const Announcements = () => <div className="p-4 text-gray-500">Halaman Pengumuman (coming soon)</div>;
-// const Reports = () => <div className="p-4 text-gray-500">Halaman Laporan (coming soon)</div>;
-// const Settings = () => <div className="p-4 text-gray-500">Halaman Pengaturan (coming soon)</div>;
-// const Help = () => <div className="p-4 text-gray-500">Halaman Bantuan (coming soon)</div>;
+const Announcements = () => <div className="p-4 text-gray-500">Halaman Pengumuman (coming soon)</div>;
 
 // Placeholder untuk KAIH dan Profil Wali
 const WaliKaih = () => (
@@ -57,39 +55,51 @@ const WaliProfil = () => (
   </div>
 );
 
+// "/" -> halaman sesuai role bila sudah login, selain itu ke /login
+function RootRedirect() {
+  const { isAuthenticated, user } = useAuth();
+  const target = isAuthenticated ? homePathForRole(user?.role) : null;
+  return <Navigate to={target ?? '/login'} replace />;
+}
+
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        {/* Redirect root ke /admin */}
-        <Route path="/" element={<Navigate to="/admin" replace />} />
-        
-        {/* Admin */}
-        <Route path="/admin" element={<Layout><Dashboard /></Layout>} />
-        <Route path="/admin/students" element={<Layout><Students /></Layout>} />
-        <Route path="/admin/attendance" element={<Layout><Attendance /></Layout>} />
-        <Route path="/admin/violations" element={<Layout><Violations /></Layout>} />
-        <Route path="/admin/kaih" element={<Layout><Kaih /></Layout>} />
-        {/* <Route path="/admin/announcements" element={<Layout><Announcements /></Layout>} /> */}
-        <Route path="/admin/reports" element={<Layout><Reports /></Layout>} />
-        <Route path="/admin/settings" element={<Layout><Settings /></Layout>} />
-        <Route path="/admin/help" element={<Layout><Help /></Layout>} />
-        
-        {/* Petugas Scan */}
-        <Route path="/scan" element={<Layout><ScanDashboard /></Layout>} />
-        <Route path="/scan/checkin" element={<Layout><ScanDashboard /></Layout>} />
-        <Route path="/scan/students" element={<Layout><Students /></Layout>} />
-        <Route path="/scan/attendance" element={<Layout><Attendance /></Layout>} />
-        <Route path="/scan/activities" element={<Layout><ScanDashboard /></Layout>} />
-        
-        {/* Wali Murid */}
-        <Route path="/login" element={<WaliLogin />} />
-        <Route path="/wali" element={<WaliDashboard />} />
-        <Route path="/wali/presensi" element={<WaliPresensi />} />
-        <Route path="/wali/poin" element={<WaliPoin />} />
-        <Route path="/wali/kaih" element={<WaliKaih />} />
-        <Route path="/wali/profil" element={<WaliProfil />} />
-      </Routes>
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<RootRedirect />} />
+          <Route path="/login" element={<Login />} />
+
+          {/* Admin (wajib login sebagai ADMIN) */}
+          <Route element={<ProtectedRoute roles={[ROLES.ADMIN]} />}>
+            <Route path="/admin" element={<Layout><Dashboard /></Layout>} />
+            <Route path="/admin/students" element={<Layout><Students /></Layout>} />
+            <Route path="/admin/attendance" element={<Layout><Attendance /></Layout>} />
+            <Route path="/admin/violations" element={<Layout><Violations /></Layout>} />
+            <Route path="/admin/kaih" element={<Layout><Kaih /></Layout>} />
+            <Route path="/admin/announcements" element={<Layout><Announcements /></Layout>} />
+            <Route path="/admin/reports" element={<Layout><Reports /></Layout>} />
+            <Route path="/admin/settings" element={<Layout><Settings /></Layout>} />
+            <Route path="/admin/help" element={<Layout><Help /></Layout>} />
+          </Route>
+
+          {/* Petugas Scan (wajib login sebagai SCAN_OFFICER) */}
+          <Route element={<ProtectedRoute roles={[ROLES.SCAN_OFFICER]} />}>
+            <Route path="/scan" element={<Layout><ScanDashboard /></Layout>} />
+            <Route path="/scan/checkin" element={<Layout><ScanDashboard /></Layout>} />
+            <Route path="/scan/students" element={<Layout><Students /></Layout>} />
+            <Route path="/scan/attendance" element={<Layout><Attendance /></Layout>} />
+            <Route path="/scan/activities" element={<Layout><ScanDashboard /></Layout>} />
+          </Route>
+
+          {/* Wali Murid: belum dijaga karena login wali hanya lewat aplikasi mobile */}
+          <Route path="/wali" element={<WaliDashboard />} />
+          <Route path="/wali/presensi" element={<WaliPresensi />} />
+          <Route path="/wali/poin" element={<WaliPoin />} />
+          <Route path="/wali/kaih" element={<WaliKaih />} />
+          <Route path="/wali/profil" element={<WaliProfil />} />
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>
   );
 }
