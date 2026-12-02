@@ -36,13 +36,15 @@ api.interceptors.response.use(
 export function getErrorMessage(error) {
   const body = error?.response?.data;
 
-  if (body?.errors) {
-    const list = Array.isArray(body.errors)
-      ? body.errors
-      : Object.values(body.errors).flat();
+  // Error dari middleware BE memakai huruf besar (Message/Errors), respons sukses camelCase.
+  const errors = body?.errors ?? body?.Errors;
+  const message = body?.message ?? body?.Message;
+
+  if (errors) {
+    const list = Array.isArray(errors) ? errors : Object.values(errors).flat();
     if (list.length > 0) return list.join(', ');
   }
-  if (body?.message) return body.message;
+  if (message) return message;
   if (body?.title) return body.title;
   if (error?.code === 'ERR_NETWORK') {
     return 'Tidak dapat terhubung ke server. Periksa koneksi atau pengaturan CORS API.';

@@ -1,0 +1,55 @@
+From ec1f170e1e27b15b4e708b8d2a1a4d19528bb28d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 15:09:23 +0700
+Subject: [PATCH] Form siswa: kirim ClassRoomCode, AcademicYear, GuardianCode
+ sesuai BE
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ src/components/master/StudentsTab.jsx | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/src/components/master/StudentsTab.jsx b/src/components/master/StudentsTab.jsx
+index 630cc62..214239b 100644
+--- a/src/components/master/StudentsTab.jsx
++++ b/src/components/master/StudentsTab.jsx
+@@ -58,6 +58,15 @@ function StudentForm({ initial, classRooms, guardians, onClose, onSaved }) {
+     setSaving(true);
+     setError(null);
+ 
++    // BE mencari kelas dan wali lewat kode (ClassRoomCode + AcademicYear, GuardianCode).
++    const classRoom = classRooms.find((c) => c.id === form.classRoomId);
++    const guardian = guardians.find((g) => g.id === form.guardianId);
++    if (!classRoom || !guardian) {
++      setError('Pilih kelas dan wali murid terlebih dahulu.');
++      setSaving(false);
++      return;
++    }
++
+     const payload = {
+       nis: form.nis.trim(),
+       nisn: form.nisn?.trim() || null,
+@@ -67,6 +76,10 @@ function StudentForm({ initial, classRooms, guardians, onClose, onSaved }) {
+       birthDate: form.birthDate,
+       address: form.address?.trim() || null,
+       photoUrl: form.photoUrl || null,
++      classRoomCode: classRoom.code,
++      academicYear: classRoom.academicYear,
++      guardianCode: guardian.guardianCode,
++      // id tetap dikirim untuk request yang masih memakainya (mis. ubah data); field tak dikenal diabaikan BE.
+       classRoomId: form.classRoomId,
+       guardianId: form.guardianId,
+       status: Number(form.status),
+@@ -121,7 +134,7 @@ function StudentForm({ initial, classRooms, guardians, onClose, onSaved }) {
+         <Field label="Kelas">
+           <select required className={inputCls} value={form.classRoomId} onChange={set('classRoomId')}>
+             <option value="">Pilih kelas</option>
+-            {classRooms.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
++            {classRooms.map((c) => <option key={c.id} value={c.id}>{c.name} — {c.academicYear}</option>)}
+           </select>
+         </Field>
+         <Field label="Wali Murid">
+-- 
+2.43.0
+

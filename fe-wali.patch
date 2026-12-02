@@ -1,0 +1,1609 @@
+From 5111966d5d776257afcedaaeae3a69b2585b5aef Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 12:16:51 +0700
+Subject: [PATCH] Wali: integrasi API (login mobile, beranda, presensi, poin,
+ profil)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ src/components/auth/ProtectedRoute.jsx |   6 +-
+ src/components/wali/WaliShell.jsx      |  44 +++
+ src/context/AuthProvider.jsx           |   7 +-
+ src/hooks/useWaliStudent.js            |  26 ++
+ src/pages/WaliDashboard.jsx            | 304 +++++++++----------
+ src/pages/WaliLoginPage.jsx            | 115 +++++++
+ src/pages/WaliPoin.jsx                 | 327 ++++++++++----------
+ src/pages/WaliPresensi.jsx             | 404 +++++++++++++------------
+ src/pages/WaliProfil.jsx               |  73 +++++
+ src/services/authService.js            |  10 +-
+ src/services/waliService.js            |  22 ++
+ src/utils/format.js                    |  15 +
+ src/utils/roles.js                     |   4 +-
+ 13 files changed, 828 insertions(+), 529 deletions(-)
+ create mode 100644 src/components/wali/WaliShell.jsx
+ create mode 100644 src/hooks/useWaliStudent.js
+ create mode 100644 src/pages/WaliLoginPage.jsx
+ create mode 100644 src/pages/WaliProfil.jsx
+ create mode 100644 src/services/waliService.js
+
+diff --git a/src/components/auth/ProtectedRoute.jsx b/src/components/auth/ProtectedRoute.jsx
+index fc33c88..8849364 100644
+--- a/src/components/auth/ProtectedRoute.jsx
++++ b/src/components/auth/ProtectedRoute.jsx
+@@ -7,17 +7,17 @@ import { homePathForRole, normalizeRole } from '../../utils/roles';
+  * Catatan: ini pembatas tampilan di sisi FE saja; keamanan sebenarnya
+  * tetap harus dijaga oleh validasi token di BE.
+  */
+-export default function ProtectedRoute({ roles }) {
++export default function ProtectedRoute({ roles, loginPath = '/login' }) {
+   const { isAuthenticated, user } = useAuth();
+   const location = useLocation();
+ 
+   if (!isAuthenticated) {
+-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
++    return <Navigate to={loginPath} replace state={{ from: location.pathname }} />;
+   }
+ 
+   if (roles && !roles.includes(normalizeRole(user?.role))) {
+     // Role tidak cocok: arahkan ke halaman miliknya (atau login bila tidak dikenal).
+-    return <Navigate to={homePathForRole(user?.role) ?? '/login'} replace />;
++    return <Navigate to={homePathForRole(user?.role) ?? loginPath} replace />;
+   }
+ 
+   return <Outlet />;
+diff --git a/src/components/wali/WaliShell.jsx b/src/components/wali/WaliShell.jsx
+new file mode 100644
+index 0000000..3c4e05b
+--- /dev/null
++++ b/src/components/wali/WaliShell.jsx
+@@ -0,0 +1,44 @@
++import { useLocation, useNavigate } from 'react-router-dom';
++import { AlertTriangle, BookOpen, CalendarCheck, Home, User } from 'lucide-react';
++
++const bottomNav = [
++  { icon: Home, label: 'Beranda', path: '/wali' },
++  { icon: CalendarCheck, label: 'Presensi', path: '/wali/presensi' },
++  { icon: AlertTriangle, label: 'Poin', path: '/wali/poin' },
++  { icon: BookOpen, label: 'KAIH', path: '/wali/kaih' },
++  { icon: User, label: 'Profil', path: '/wali/profil' },
++];
++
++/** Kerangka halaman wali (mobile): konten + navigasi bawah. */
++export default function WaliShell({ children }) {
++  const location = useLocation();
++  const navigate = useNavigate();
++  const isActive = (path) => location.pathname === path;
++
++  return (
++    <div className="min-h-screen bg-gray-50">
++      <div className="max-w-md mx-auto px-4 py-6 pb-24">{children}</div>
++
++      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 max-w-md mx-auto">
++        <div className="flex items-center justify-around py-2">
++          {bottomNav.map((item) => (
++            <button
++              key={item.path}
++              onClick={() => navigate(item.path)}
++              className="flex flex-col items-center gap-0.5 px-4 py-1"
++            >
++              <item.icon size={22} className={isActive(item.path) ? 'text-blue-600' : 'text-gray-400'} />
++              <span
++                className={`text-[10px] font-medium ${
++                  isActive(item.path) ? 'text-blue-600' : 'text-gray-400'
++                }`}
++              >
++                {item.label}
++              </span>
++            </button>
++          ))}
++        </div>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/context/AuthProvider.jsx b/src/context/AuthProvider.jsx
+index 20140ac..e002ce7 100644
+--- a/src/context/AuthProvider.jsx
++++ b/src/context/AuthProvider.jsx
+@@ -1,6 +1,6 @@
+ import { useCallback, useEffect, useMemo, useState } from 'react';
+ import { AuthContext } from './authContext';
+-import { login as loginRequest } from '../services/authService';
++import { CLIENT_TYPE, login as loginRequest } from '../services/authService';
+ import { clearAuth, loadAuth, saveAuth, UNAUTHORIZED_EVENT } from '../utils/authStorage';
+ import { parseUtc } from '../utils/format';
+ 
+@@ -12,8 +12,9 @@ export default function AuthProvider({ children }) {
+     setAuth(null);
+   }, []);
+ 
+-  const login = useCallback(async (username, password) => {
+-    const data = await loginRequest({ username, password });
++  // clientType: CLIENT_TYPE.WEB (admin/petugas) atau CLIENT_TYPE.MOBILE (wali murid).
++  const login = useCallback(async (username, password, clientType = CLIENT_TYPE.WEB) => {
++    const data = await loginRequest({ username, password, clientType });
+     const next = {
+       token: data.token,
+       expiresAt: data.expiresAt,
+diff --git a/src/hooks/useWaliStudent.js b/src/hooks/useWaliStudent.js
+new file mode 100644
+index 0000000..aca1f25
+--- /dev/null
++++ b/src/hooks/useWaliStudent.js
+@@ -0,0 +1,26 @@
++import { useCallback, useState } from 'react';
++
++const KEY = 'smartschool.wali.student';
++
++/** Anak yang sedang dipilih wali; disimpan di browser agar sama di semua halaman. */
++export default function useWaliStudent() {
++  const [studentId, setId] = useState(() => {
++    try {
++      return localStorage.getItem(KEY) || null;
++    } catch {
++      return null;
++    }
++  });
++
++  const setStudentId = useCallback((id) => {
++    setId(id || null);
++    try {
++      if (id) localStorage.setItem(KEY, id);
++      else localStorage.removeItem(KEY);
++    } catch {
++      // diabaikan
++    }
++  }, []);
++
++  return [studentId, setStudentId];
++}
+diff --git a/src/pages/WaliDashboard.jsx b/src/pages/WaliDashboard.jsx
+index ff0cf55..a447353 100644
+--- a/src/pages/WaliDashboard.jsx
++++ b/src/pages/WaliDashboard.jsx
+@@ -1,184 +1,174 @@
+-import { useState, useEffect } from 'react';
+-import { useLocation, useNavigate } from 'react-router-dom';
+-import { 
+-  Eye, AlertTriangle, FileText, 
+-  Home, CalendarCheck, User, BookOpen
+-} from 'lucide-react';
++import { useEffect, useState } from 'react';
++import { useNavigate } from 'react-router-dom';
++import { Eye, AlertTriangle, FileText } from 'lucide-react';
+ import LoadingSpinner from '../components/common/LoadingSpinner';
++import ErrorState from '../components/common/ErrorState';
++import WaliShell from '../components/wali/WaliShell';
++import useApi from '../hooks/useApi';
++import useWaliStudent from '../hooks/useWaliStudent';
++import { getHome } from '../services/waliService';
++import { greeting, timeAgo } from '../utils/format';
+ import studentPhoto from '../assets/student.png';
+ 
++const quickAccess = [
++  { icon: Eye, label: 'Lihat Presensi', color: 'bg-blue-500', path: '/wali/presensi' },
++  { icon: AlertTriangle, label: 'Lihat Poin', color: 'bg-red-500', path: '/wali/poin' },
++  { icon: FileText, label: 'Isi KAIH', color: 'bg-purple-500', path: '/wali/kaih' },
++];
++
++const ACTIVITY_DOT = { attendance: 'bg-green-500', violation: 'bg-red-500' };
++
++const clock = () => {
++  const now = new Date();
++  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
++};
++
+ export default function WaliDashboard() {
+-  const [loading, setLoading] = useState(true);
+-  const [currentTime, setCurrentTime] = useState('');
+-  const location = useLocation();
+   const navigate = useNavigate();
++  const [studentId, setStudentId] = useWaliStudent();
++  const [currentTime, setCurrentTime] = useState(clock);
+ 
++  const home = useApi((signal) => getHome(studentId, signal), [studentId]);
++
++  // Jam di header diperbarui tiap 30 detik.
+   useEffect(() => {
+-    const now = new Date();
+-    const hours = String(now.getHours()).padStart(2, '0');
+-    const minutes = String(now.getMinutes()).padStart(2, '0');
+-    setCurrentTime(`${hours}:${minutes}`);
+-
+-    const timer = setTimeout(() => {
+-      setLoading(false);
+-    }, 1000);
+-    return () => clearTimeout(timer);
++    const timer = setInterval(() => setCurrentTime(clock()), 30_000);
++    return () => clearInterval(timer);
+   }, []);
+ 
+-  if (loading) return <LoadingSpinner />;
+-
+-  // Data dummy
+-  const student = {
+-    name: 'Akalili',
+-    class: 'XI-1',
+-    attendance: 96,
+-    points: 8,
+-    maxPoints: 50,
+-    kaih: 18,
+-    maxKaih: 20,
+-  };
+-
+-  const quickAccess = [
+-    { icon: Eye, label: 'Lihat Presensi', color: 'bg-blue-500', path: '/wali/presensi' },
+-    { icon: AlertTriangle, label: 'Lihat Poin', color: 'bg-red-500', path: '/wali/poin' },
+-    { icon: FileText, label: 'Isi KAIH', color: 'bg-purple-500', path: '/wali/kaih' },
+-  ];
+-
+-  const bottomNav = [
+-    { icon: Home, label: 'Beranda', path: '/wali' },
+-    { icon: CalendarCheck, label: 'Presensi', path: '/wali/presensi' },
+-    { icon: AlertTriangle, label: 'Poin', path: '/wali/poin' },
+-    { icon: BookOpen, label: 'KAIH', path: '/wali/kaih' },
+-    { icon: User, label: 'Profil', path: '/wali/profil' },
+-  ];
+-
+-  // Cek path aktif
+-  const isActive = (path) => location.pathname === path;
++  const data = home.data;
+ 
+-  return (
+-    <div className="min-h-screen bg-gray-50">
+-      {/* Konten Utama */}
+-      <div className="max-w-md mx-auto px-4 py-6 pb-24">
+-        {/* ============ HEADER ============ */}
+-        <div className="flex items-start justify-between mb-4">
+-          <div>
+-            <p className="text-3xl font-bold text-gray-800">{currentTime}</p>
+-            <p className="text-xs text-gray-500 mt-0.5 font-medium">SMAN 1 Kota Mungkid</p>
+-            <p className="text-xs text-gray-400">Sistem Informasi Siswa</p>
+-          </div>
+-          <img 
+-            src={studentPhoto} 
+-            alt="Profile"
+-            className="w-14 h-14 rounded-full object-cover border-2 border-blue-500"
+-          />
+-        </div>
++  if (home.loading && !data) return <LoadingSpinner />;
+ 
+-        {/* ============ GREETING ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
+-          <p className="text-sm text-gray-500">Selamat pagi,</p>
+-          <p className="text-xl font-bold text-gray-800">{student.name}</p>
+-          <p className="text-sm text-gray-500">Kelas {student.class}</p>
+-        </div>
++  if (!data) {
++    // id anak yang tersimpan sudah tidak valid: "Coba lagi" mengosongkannya.
++    return (
++      <WaliShell>
++        <ErrorState
++          message={home.error}
++          onRetry={() => (studentId ? setStudentId(null) : home.reload())}
++        />
++      </WaliShell>
++    );
++  }
+ 
+-        {/* ============ STATS CARDS ============ */}
+-        <div className="grid grid-cols-3 gap-3 mb-5">
+-          <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 text-center">
+-            <p className="text-2xl font-bold text-blue-600">{student.attendance}%</p>
+-            <p className="text-[10px] text-gray-500 mt-0.5">Presensi</p>
+-            <p className="text-[10px] text-gray-400">Kehadiran bulan ini</p>
+-          </div>
+-          <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 text-center">
+-            <p className="text-2xl font-bold text-red-500">{student.points}/{student.maxPoints}</p>
+-            <p className="text-[10px] text-gray-500 mt-0.5">Poin</p>
+-            <p className="text-[10px] text-gray-400">Poin saat ini</p>
+-          </div>
+-          <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 text-center">
+-            <p className="text-2xl font-bold text-purple-600">{student.kaih}/{student.maxKaih}</p>
+-            <p className="text-[10px] text-gray-500 mt-0.5">KAIH</p>
+-            <p className="text-[10px] text-gray-400">Aktivitas harian</p>
+-          </div>
++  const { student, attendance, points, kaih, activities, children } = data;
++
++  return (
++    <WaliShell>
++      {/* ============ HEADER ============ */}
++      <div className="flex items-start justify-between mb-4">
++        <div>
++          <p className="text-3xl font-bold text-gray-800">{currentTime}</p>
++          <p className="text-xs text-gray-500 mt-0.5 font-medium">SMAN 1 Kota Mungkid</p>
++          <p className="text-xs text-gray-400">Sistem Informasi Siswa</p>
+         </div>
++        <img
++          src={studentPhoto}
++          alt="Profile"
++          className="w-14 h-14 rounded-full object-cover border-2 border-blue-500"
++        />
++      </div>
+ 
+-        {/* ============ AKSES CEPAT ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
+-          <p className="text-sm font-semibold text-gray-800 mb-3">Akses Cepat</p>
+-          <div className="flex gap-3">
+-            {quickAccess.map((item, idx) => (
+-              <button 
+-                key={idx} 
+-                onClick={() => navigate(item.path)}
+-                className="flex-1 flex flex-col items-center gap-1.5 py-3 rounded-xl bg-gray-50 hover:bg-gray-100 transition border border-gray-100"
+-              >
+-                <div className={`p-2 rounded-full ${item.color}`}>
+-                  <item.icon size={18} className="text-white" />
+-                </div>
+-                <span className="text-[11px] font-medium text-gray-700">{item.label}</span>
+-              </button>
++      {/* ============ GREETING ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <p className="text-sm text-gray-500">{greeting()},</p>
++        <p className="text-xl font-bold text-gray-800">{student.name}</p>
++        <p className="text-sm text-gray-500">Kelas {student.className}</p>
++
++        {children.length > 1 && (
++          <select
++            aria-label="Pilih anak"
++            value={student.id}
++            onChange={(e) => setStudentId(e.target.value)}
++            className="mt-3 w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
++          >
++            {children.map((c) => (
++              <option key={c.id} value={c.id}>
++                {c.name} — {c.className}
++              </option>
+             ))}
+-          </div>
++          </select>
++        )}
++      </div>
++
++      {home.error && (
++        <div className="mb-5">
++          <ErrorState message={home.error} onRetry={home.reload} />
+         </div>
++      )}
+ 
+-        {/* ============ AKTIVITAS TERBARU ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
+-          <div className="flex items-center justify-between mb-3">
+-            <p className="text-sm font-semibold text-gray-800">Aktivitas Terbaru</p>
+-            <button className="text-xs text-blue-600 font-medium">Lihat Semua →</button>
+-          </div>
+-          <div className="space-y-4">
+-            <div className="border-b border-gray-100 pb-4">
+-              <div className="flex items-start gap-3">
+-                <div className="w-2 h-2 rounded-full bg-green-500 mt-1.5 flex-shrink-0"></div>
+-                <div>
+-                  <p className="text-sm font-semibold text-gray-800">Kehadiran Tercatat</p>
+-                  <p className="text-xs text-gray-500 mt-0.5">Anda melakukan presensi masuk dengan status Hadir.</p>
+-                  <p className="text-xs text-gray-400 mt-1">Hari ini, 07:02</p>
+-                </div>
+-              </div>
+-            </div>
+-            <div className="border-b border-gray-100 pb-4">
+-              <div className="flex items-start gap-3">
+-                <div className="w-2 h-2 rounded-full bg-red-500 mt-1.5 flex-shrink-0"></div>
+-                <div>
+-                  <p className="text-sm font-semibold text-gray-800">Pencatatan Poin Pelanggaran</p>
+-                  <p className="text-xs text-gray-500 mt-0.5">Terlambat masuk sekolah sebanyak 5 poin pelanggaran.</p>
+-                  <p className="text-xs text-gray-400 mt-1">12 Agt 2026</p>
+-                </div>
+-              </div>
+-            </div>
+-            <div>
+-              <div className="flex items-start gap-3">
+-                <div className="w-2 h-2 rounded-full bg-purple-500 mt-1.5 flex-shrink-0"></div>
+-                <div>
+-                  <p className="text-sm font-semibold text-gray-800">Pengisian KAIH Disetujui</p>
+-                  <p className="text-xs text-gray-500 mt-0.5">Aktivitas harian "Shalat Berjamaah" telah divalidasi pembina.</p>
+-                  <p className="text-xs text-gray-400 mt-1">11 Agt 2026</p>
+-                </div>
+-              </div>
+-            </div>
+-          </div>
++      {/* ============ STATS CARDS ============ */}
++      <div className="grid grid-cols-3 gap-3 mb-5">
++        <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 text-center">
++          <p className="text-2xl font-bold text-blue-600">{attendance.percentage}%</p>
++          <p className="text-[10px] text-gray-500 mt-0.5">Presensi</p>
++          <p className="text-[10px] text-gray-400">Kehadiran bulan ini</p>
++        </div>
++        <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 text-center">
++          <p className="text-2xl font-bold text-red-500">
++            {points.current}/{points.coachingPoint}
++          </p>
++          <p className="text-[10px] text-gray-500 mt-0.5">Poin</p>
++          <p className="text-[10px] text-gray-400">Poin pelanggaran</p>
++        </div>
++        <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 text-center">
++          <p className="text-2xl font-bold text-purple-600">
++            {kaih.filledDays}/{kaih.elapsedDays}
++          </p>
++          <p className="text-[10px] text-gray-500 mt-0.5">KAIH</p>
++          <p className="text-[10px] text-gray-400">Hari terisi bulan ini</p>
+         </div>
+       </div>
+ 
+-      {/* ============ BOTTOM NAVIGATION ============ */}
+-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 max-w-md mx-auto">
+-        <div className="flex items-center justify-around py-2">
+-          {bottomNav.map((item, idx) => (
+-            <button 
+-              key={idx} 
++      {/* ============ AKSES CEPAT ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <p className="text-sm font-semibold text-gray-800 mb-3">Akses Cepat</p>
++        <div className="flex gap-3">
++          {quickAccess.map((item) => (
++            <button
++              key={item.path}
+               onClick={() => navigate(item.path)}
+-              className="flex flex-col items-center gap-0.5 px-4 py-1"
++              className="flex-1 flex flex-col items-center gap-1.5 py-3 rounded-xl bg-gray-50 hover:bg-gray-100 transition border border-gray-100"
+             >
+-              <item.icon 
+-                size={22} 
+-                className={isActive(item.path) ? 'text-blue-600' : 'text-gray-400'} 
+-              />
+-              <span className={`text-[10px] font-medium ${isActive(item.path) ? 'text-blue-600' : 'text-gray-400'}`}>
+-                {item.label}
+-              </span>
++              <div className={`p-2 rounded-full ${item.color}`}>
++                <item.icon size={18} className="text-white" />
++              </div>
++              <span className="text-[11px] font-medium text-gray-700">{item.label}</span>
+             </button>
+           ))}
+         </div>
+       </div>
+-    </div>
++
++      {/* ============ AKTIVITAS TERBARU ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
++        <div className="flex items-center justify-between mb-3">
++          <p className="text-sm font-semibold text-gray-800">Aktivitas Terbaru</p>
++        </div>
++
++        {activities.length === 0 ? (
++          <p className="text-sm text-gray-400 text-center py-4">Belum ada aktivitas.</p>
++        ) : (
++          <div className="space-y-4">
++            {activities.map((item, idx) => (
++              <div key={idx} className="border-b border-gray-100 last:border-0 pb-4 last:pb-0">
++                <div className="flex items-start gap-3">
++                  <div
++                    className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${
++                      ACTIVITY_DOT[item.type] ?? 'bg-gray-400'
++                    }`}
++                  ></div>
++                  <div>
++                    <p className="text-sm font-semibold text-gray-800">{item.title}</p>
++                    <p className="text-xs text-gray-500 mt-0.5">{item.description}</p>
++                    <p className="text-xs text-gray-400 mt-1">{timeAgo(item.occurredAt)}</p>
++                  </div>
++                </div>
++              </div>
++            ))}
++          </div>
++        )}
++      </div>
++    </WaliShell>
+   );
+-}
+\ No newline at end of file
++}
+diff --git a/src/pages/WaliLoginPage.jsx b/src/pages/WaliLoginPage.jsx
+new file mode 100644
+index 0000000..8863f82
+--- /dev/null
++++ b/src/pages/WaliLoginPage.jsx
+@@ -0,0 +1,115 @@
++import { useState } from 'react';
++import { Navigate, useNavigate } from 'react-router-dom';
++import { AlertCircle, Eye, EyeOff } from 'lucide-react';
++import useAuth from '../hooks/useAuth';
++import { getErrorMessage } from '../services/api';
++import { CLIENT_TYPE } from '../services/authService';
++import { ROLES, normalizeRole } from '../utils/roles';
++
++export default function WaliLoginPage() {
++  const { isAuthenticated, user, login, logout } = useAuth();
++  const navigate = useNavigate();
++
++  const [username, setUsername] = useState('');
++  const [password, setPassword] = useState('');
++  const [showPassword, setShowPassword] = useState(false);
++  const [submitting, setSubmitting] = useState(false);
++  const [error, setError] = useState(null);
++
++  if (isAuthenticated && normalizeRole(user?.role) === ROLES.GUARDIAN) {
++    return <Navigate to="/wali" replace />;
++  }
++
++  const handleSubmit = async (e) => {
++    e.preventDefault();
++    if (submitting) return;
++
++    if (!username.trim()) return setError('Username wajib diisi.');
++    if (password.length < 6) return setError('Password minimal 6 karakter.');
++
++    setSubmitting(true);
++    setError(null);
++    try {
++      const loggedIn = await login(username.trim(), password, CLIENT_TYPE.MOBILE);
++      if (normalizeRole(loggedIn.role) !== ROLES.GUARDIAN) {
++        logout();
++        throw new Error('Akun ini bukan akun wali murid.');
++      }
++      navigate('/wali', { replace: true });
++    } catch (err) {
++      setError(getErrorMessage(err));
++      setSubmitting(false);
++    }
++  };
++
++  return (
++    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
++      <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
++        <div className="mb-6">
++          <p className="text-xs font-medium text-gray-500">SMAN 1 Kota Mungkid</p>
++          <h1 className="text-2xl font-bold text-gray-800">Masuk Wali Murid</h1>
++          <p className="text-sm text-gray-400 mt-1">Gunakan akun yang diberikan sekolah.</p>
++        </div>
++
++        {error && (
++          <div
++            role="alert"
++            className="flex items-start gap-2 bg-red-50 border border-red-100 text-red-700 rounded-lg px-3 py-2 text-sm mb-4"
++          >
++            <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
++            <span>{error}</span>
++          </div>
++        )}
++
++        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
++          <div>
++            <label htmlFor="wali-username" className="block text-sm font-medium text-gray-700 mb-1">
++              Username
++            </label>
++            <input
++              id="wali-username"
++              type="text"
++              autoComplete="username"
++              autoFocus
++              value={username}
++              onChange={(e) => setUsername(e.target.value)}
++              className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
++            />
++          </div>
++
++          <div>
++            <label htmlFor="wali-password" className="block text-sm font-medium text-gray-700 mb-1">
++              Password
++            </label>
++            <div className="relative">
++              <input
++                id="wali-password"
++                type={showPassword ? 'text' : 'password'}
++                autoComplete="current-password"
++                value={password}
++                onChange={(e) => setPassword(e.target.value)}
++                className="w-full px-3 pr-10 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
++              />
++              <button
++                type="button"
++                onClick={() => setShowPassword((v) => !v)}
++                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
++                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
++              >
++                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
++              </button>
++            </div>
++          </div>
++
++          <button
++            type="submit"
++            disabled={submitting}
++            className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition"
++          >
++            {submitting ? 'Memproses...' : 'Masuk'}
++          </button>
++        </form>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/pages/WaliPoin.jsx b/src/pages/WaliPoin.jsx
+index 22421ba..558c02d 100644
+--- a/src/pages/WaliPoin.jsx
++++ b/src/pages/WaliPoin.jsx
+@@ -1,202 +1,205 @@
+-import { useState, useEffect } from 'react';
+-import { useLocation, useNavigate } from 'react-router-dom';
+-import { 
+-  Home, CalendarCheck, AlertTriangle, BookOpen, User,
+-  ChevronLeft, Award
+-} from 'lucide-react';
++import { useNavigate } from 'react-router-dom';
++import { ChevronLeft, Award } from 'lucide-react';
+ import LoadingSpinner from '../components/common/LoadingSpinner';
++import ErrorState from '../components/common/ErrorState';
++import WaliShell from '../components/wali/WaliShell';
++import useApi from '../hooks/useApi';
++import useWaliStudent from '../hooks/useWaliStudent';
++import { getPoints } from '../services/waliService';
++import { formatSigned, parseUtc } from '../utils/format';
+ import studentPhoto from '../assets/student.png';
+ 
++// Makin tinggi poin pelanggaran, makin buruk. Ambang dari pengaturan monitoring di BE.
++const STATUS_STYLE = {
++  active: { text: 'text-green-600', ring: 'border-green-500 text-green-500' },
++  warning: { text: 'text-yellow-600', ring: 'border-yellow-500 text-yellow-500' },
++  coaching: { text: 'text-red-600', ring: 'border-red-500 text-red-500' },
++};
++
+ export default function WaliPoin() {
+-  const [loading, setLoading] = useState(true);
+-  const location = useLocation();
+   const navigate = useNavigate();
++  const [studentId] = useWaliStudent();
++  const result = useApi((signal) => getPoints(studentId, signal), [studentId]);
++  const data = result.data;
+ 
+-  useEffect(() => {
+-    const timer = setTimeout(() => {
+-      setLoading(false);
+-    }, 1000);
+-    return () => clearTimeout(timer);
+-  }, []);
+-
+-  if (loading) return <LoadingSpinner />;
+-
+-  const poinData = {
+-    current: 8,
+-    max: 50,
+-    remaining: 42,
+-    status: 'Sangat Baik',
+-    statusColor: 'text-green-600'
+-  };
++  if (result.loading && !data) return <LoadingSpinner />;
+ 
+-  const disciplineLevels = [
+-    { min: 41, max: 50, label: 'Baik', color: 'bg-green-500' },
+-    { min: 31, max: 40, label: 'Monitoring', color: 'bg-yellow-500' },
+-    { min: 21, max: 30, label: 'Pembinaan', color: 'bg-orange-500' },
+-    { min: 11, max: 20, label: 'Pembinaan Intensif', color: 'bg-red-500' },
+-  ];
++  const header = (
++    <div className="flex items-center justify-between mb-4">
++      <button
++        onClick={() => navigate('/wali')}
++        className="p-2 hover:bg-gray-100 rounded-full transition"
++      >
++        <ChevronLeft size={24} className="text-gray-600" />
++      </button>
++      <p className="text-lg font-semibold text-gray-800">Poin Pelanggaran</p>
++      <img
++        src={studentPhoto}
++        alt="Profile"
++        className="w-10 h-10 rounded-full object-cover border-2 border-blue-500"
++      />
++    </div>
++  );
++
++  if (!data) {
++    return (
++      <WaliShell>
++        {header}
++        <ErrorState message={result.error} onRetry={result.reload} />
++      </WaliShell>
++    );
++  }
+ 
+-  const violations = [
++  const { summary, items } = data;
++  const style = STATUS_STYLE[summary.statusKey] ?? STATUS_STYLE.active;
++  const remaining = Math.max(0, summary.coachingPoint - summary.current);
++
++  const levels = [
+     {
+-      title: 'Terlambat Masuk Sekolah',
+-      date: 'Senin, 10 Agustus 2026',
+-      time: '07:15',
+-      desc: 'Datang setelah bel masuk berbunyi tanpa alasan sah.',
+-      points: -5,
+-      color: 'text-red-500'
++      key: 'active',
++      range: `0 – ${summary.warningPoint - 1}`,
++      label: 'Aktif',
++      color: 'bg-green-500',
++      span: summary.warningPoint,
+     },
+     {
+-      title: 'Atribut Seragam Tidak Lengkap',
+-      date: 'Rabu, 5 Agustus 2026',
+-      time: '07:05',
+-      desc: 'Tidak mengenakan dasi dan ikat pinggang standar sekolah.',
+-      points: -3,
+-      color: 'text-red-500'
++      key: 'warning',
++      range: `${summary.warningPoint} – ${summary.coachingPoint - 1}`,
++      label: 'Peringatan',
++      color: 'bg-yellow-500',
++      span: summary.coachingPoint - summary.warningPoint,
++    },
++    {
++      key: 'coaching',
++      range: `≥ ${summary.coachingPoint}`,
++      label: 'Pembinaan',
++      color: 'bg-red-500',
++      span: Math.max(summary.coachingPoint - summary.warningPoint, 1),
+     },
+   ];
+ 
+-  const bottomNav = [
+-    { icon: Home, label: 'Beranda', path: '/wali' },
+-    { icon: CalendarCheck, label: 'Presensi', path: '/wali/presensi' },
+-    { icon: AlertTriangle, label: 'Poin', path: '/wali/poin' },
+-    { icon: BookOpen, label: 'KAIH', path: '/wali/kaih' },
+-    { icon: User, label: 'Profil', path: '/wali/profil' },
+-  ];
+-
+-  const isActive = (path) => location.pathname === path;
++  const formatWhen = (iso) => {
++    const d = parseUtc(iso);
++    const date = d.toLocaleDateString('id-ID', {
++      weekday: 'long',
++      day: 'numeric',
++      month: 'long',
++      year: 'numeric',
++    });
++    const time = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
++    return `${date} • ${time}`;
++  };
+ 
+   return (
+-    <div className="min-h-screen bg-gray-50">
+-      {/* Konten Utama */}
+-      <div className="max-w-md mx-auto px-4 py-6 pb-24">
+-        {/* ============ HEADER ============ */}
+-        <div className="flex items-center justify-between mb-4">
+-          <button 
+-            onClick={() => navigate('/wali')}
+-            className="p-2 hover:bg-gray-100 rounded-full transition"
+-          >
+-            <ChevronLeft size={24} className="text-gray-600" />
+-          </button>
+-          <p className="text-lg font-semibold text-gray-800">Poin Pelanggaran</p>
+-          <img 
+-            src={studentPhoto} 
+-            alt="Profile"
+-            className="w-10 h-10 rounded-full object-cover border-2 border-blue-500"
+-          />
++    <WaliShell>
++      {header}
++
++      {result.error && (
++        <div className="mb-5">
++          <ErrorState message={result.error} onRetry={result.reload} />
+         </div>
++      )}
+ 
+-        {/* ============ STATUS PEMBINAAN ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
+-          <div className="flex items-center justify-between">
+-            <div>
+-              <p className="text-sm text-gray-500">Status Pembinaan</p>
+-              <p className="text-2xl font-bold text-gray-800">
+-                {poinData.current} <span className="text-lg text-gray-400">/ {poinData.max} Poin</span>
+-              </p>
+-              <p className={`text-sm font-semibold ${poinData.statusColor}`}>{poinData.status}</p>
+-              <p className="text-xs text-gray-400 mt-1">
+-                Tersisa {poinData.remaining} poin dari batas aman
+-              </p>
+-            </div>
+-            <div className="text-center">
+-              <p className="text-xs text-gray-400">Max</p>
+-              <div className="w-14 h-14 rounded-full border-4 border-green-500 flex items-center justify-center text-xl font-bold text-green-500">
+-                {poinData.max}
+-              </div>
++      {/* ============ STATUS PEMBINAAN ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <div className="flex items-center justify-between">
++          <div>
++            <p className="text-sm text-gray-500">Status Pembinaan</p>
++            <p className="text-2xl font-bold text-gray-800">
++              {summary.current}{' '}
++              <span className="text-lg text-gray-400">/ {summary.coachingPoint} Poin</span>
++            </p>
++            <p className={`text-sm font-semibold ${style.text}`}>{summary.statusLabel}</p>
++            <p className="text-xs text-gray-400 mt-1">
++              {summary.statusKey === 'coaching'
++                ? 'Sudah mencapai batas pembinaan'
++                : `Tersisa ${remaining} poin menuju batas pembinaan`}
++            </p>
++          </div>
++          <div className="text-center">
++            <p className="text-xs text-gray-400">Batas</p>
++            <div
++              className={`w-14 h-14 rounded-full border-4 flex items-center justify-center text-xl font-bold ${style.ring}`}
++            >
++              {summary.coachingPoint}
+             </div>
+           </div>
+         </div>
++      </div>
+ 
+-        {/* ============ SKALA TINGKAT KEDISIPLINAN ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
+-          <p className="text-sm font-semibold text-gray-800 mb-3">Skala Tingkat Kedisiplinan</p>
+-          
+-          <div className="space-y-2">
+-            {disciplineLevels.map((level, idx) => (
+-              <div key={idx} className="flex items-center gap-3">
+-                <div className="w-16 text-xs text-gray-500 flex-shrink-0">
+-                  {level.min} – {level.max} Poin
+-                </div>
+-                <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
+-                  <div 
+-                    className={`h-full ${level.color} rounded-full`}
+-                    style={{ 
+-                      width: `${((level.max - level.min + 1) / poinData.max) * 100}%` 
+-                    }}
+-                  />
+-                </div>
+-                <div className={`text-xs font-medium ${
+-                  poinData.current >= level.min && poinData.current <= level.max 
+-                    ? 'text-blue-600' 
+-                    : 'text-gray-400'
+-                }`}>
+-                  {level.label}
+-                </div>
+-              </div>
+-            ))}
+-          </div>
++      {/* ============ SKALA TINGKAT KEDISIPLINAN ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <p className="text-sm font-semibold text-gray-800 mb-3">Skala Tingkat Kedisiplinan</p>
+ 
+-          <div className="mt-3 pt-3 border-t border-gray-100">
+-            <div className="flex items-center gap-2">
+-              <Award size={14} className="text-blue-500" />
+-              <span className="text-xs text-gray-500">
+-                Poin saat ini: <span className="font-semibold text-gray-700">{poinData.current} poin</span>
+-              </span>
++        <div className="space-y-2">
++          {levels.map((level) => (
++            <div key={level.key} className="flex items-center gap-3">
++              <div className="w-16 text-xs text-gray-500 flex-shrink-0">{level.range} Poin</div>
++              <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
++                <div
++                  className={`h-full ${level.color} rounded-full`}
++                  style={{ width: `${Math.min(100, (level.span / summary.coachingPoint) * 100)}%` }}
++                />
++              </div>
++              <div
++                className={`text-xs font-medium ${
++                  summary.statusKey === level.key ? 'text-blue-600' : 'text-gray-400'
++                }`}
++              >
++                {level.label}
++              </div>
+             </div>
++          ))}
++        </div>
++
++        <div className="mt-3 pt-3 border-t border-gray-100">
++          <div className="flex items-center gap-2">
++            <Award size={14} className="text-blue-500" />
++            <span className="text-xs text-gray-500">
++              Poin saat ini:{' '}
++              <span className="font-semibold text-gray-700">{summary.current} poin</span>
++            </span>
+           </div>
+         </div>
++      </div>
++
++      {/* ============ RIWAYAT PELANGGARAN ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
++        <p className="text-sm font-semibold text-gray-800 mb-3">Riwayat Pelanggaran</p>
+ 
+-        {/* ============ RIWAYAT PELANGGARAN ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
+-          <p className="text-sm font-semibold text-gray-800 mb-3">Riwayat Pelanggaran</p>
+-          
++        {items.length === 0 ? (
++          <p className="text-sm text-gray-400 text-center py-4">Belum ada catatan poin.</p>
++        ) : (
+           <div className="space-y-4">
+-            {violations.map((violation, idx) => (
+-              <div key={idx} className="border-b border-gray-100 last:border-0 pb-4 last:pb-0">
++            {items.map((item) => (
++              <div key={item.id} className="border-b border-gray-100 last:border-0 pb-4 last:pb-0">
+                 <div className="flex items-start justify-between">
+                   <div className="flex-1">
+-                    <p className="text-sm font-semibold text-gray-800">{violation.title}</p>
+-                    <p className="text-xs text-gray-400 mt-0.5">
+-                      {violation.date} • {violation.time}
+-                    </p>
+-                    <p className="text-xs text-gray-500 mt-1">{violation.desc}</p>
++                    <p className="text-sm font-semibold text-gray-800">{item.reason}</p>
++                    <p className="text-xs text-gray-400 mt-0.5">{formatWhen(item.pointDate)}</p>
++                    {item.description && (
++                      <p className="text-xs text-gray-500 mt-1">{item.description}</p>
++                    )}
+                   </div>
+-                  <span className={`text-sm font-bold ${violation.color} flex-shrink-0 ml-3`}>
+-                    {violation.points}
++                  <span
++                    className={`text-sm font-bold flex-shrink-0 ml-3 ${
++                      item.point > 0 ? 'text-red-500' : 'text-green-600'
++                    }`}
++                  >
++                    {item.point > 0 ? `+${item.point}` : formatSigned(item.point)}
+                   </span>
+                 </div>
+               </div>
+             ))}
+           </div>
++        )}
+ 
+-          <div className="mt-4 pt-4 border-t border-gray-100">
+-            <p className="text-xs text-gray-400 text-center">
+-              Poin merupakan bagian dari sistem pembinaan peserta didik.
+-            </p>
+-          </div>
+-        </div>
+-      </div>
+-
+-      {/* ============ BOTTOM NAVIGATION ============ */}
+-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 max-w-md mx-auto">
+-        <div className="flex items-center justify-around py-2">
+-          {bottomNav.map((item, idx) => (
+-            <button 
+-              key={idx} 
+-              onClick={() => navigate(item.path)}
+-              className="flex flex-col items-center gap-0.5 px-4 py-1"
+-            >
+-              <item.icon 
+-                size={22} 
+-                className={isActive(item.path) ? 'text-blue-600' : 'text-gray-400'} 
+-              />
+-              <span className={`text-[10px] font-medium ${isActive(item.path) ? 'text-blue-600' : 'text-gray-400'}`}>
+-                {item.label}
+-              </span>
+-            </button>
+-          ))}
++        <div className="mt-4 pt-4 border-t border-gray-100">
++          <p className="text-xs text-gray-400 text-center">
++            Poin merupakan bagian dari sistem pembinaan peserta didik.
++          </p>
+         </div>
+       </div>
+-    </div>
++    </WaliShell>
+   );
+-}
+\ No newline at end of file
++}
+diff --git a/src/pages/WaliPresensi.jsx b/src/pages/WaliPresensi.jsx
+index 671ba5b..f089b72 100644
+--- a/src/pages/WaliPresensi.jsx
++++ b/src/pages/WaliPresensi.jsx
+@@ -1,232 +1,242 @@
+-import { useState, useEffect } from 'react';
+-import { useLocation, useNavigate } from 'react-router-dom';
+-import { 
+-  Home, CalendarCheck, AlertTriangle, BookOpen, User,
+-  ChevronLeft, ChevronRight
+-} from 'lucide-react';
++import { useState } from 'react';
++import { useNavigate } from 'react-router-dom';
++import { ChevronLeft, ChevronRight } from 'lucide-react';
+ import LoadingSpinner from '../components/common/LoadingSpinner';
++import ErrorState from '../components/common/ErrorState';
++import WaliShell from '../components/wali/WaliShell';
++import useApi from '../hooks/useApi';
++import useWaliStudent from '../hooks/useWaliStudent';
++import { getAttendance } from '../services/waliService';
++import { formatTime, isCurrentMonth } from '../utils/format';
+ import studentPhoto from '../assets/student.png';
+ 
++const weekDays = ['S', 'S', 'R', 'K', 'J', 'S', 'M']; // Senin ... Minggu
++
++const filters = [
++  { label: 'Semua', statuses: null },
++  { label: 'Hadir', statuses: [1, 2] },
++  { label: 'Sakit', statuses: [3] },
++  { label: 'Izin', statuses: [4] },
++  { label: 'Alpa', statuses: [5] },
++];
++
++// Status BE: 1 Hadir, 2 Terlambat, 3 Sakit, 4 Izin, 5 Alpa
++const DAY_COLOR = {
++  1: 'bg-green-500 text-white',
++  2: 'bg-orange-400 text-white',
++  3: 'bg-blue-500 text-white',
++  4: 'bg-yellow-500 text-white',
++  5: 'bg-red-500 text-white',
++};
++const STATUS_TEXT_COLOR = {
++  1: 'text-green-600',
++  2: 'text-orange-500',
++  3: 'text-blue-600',
++  4: 'text-yellow-600',
++  5: 'text-red-600',
++};
++
++const monthKey = (year, month) => `${year}-${String(month).padStart(2, '0')}`;
++
++const ratingLabel = (pct) => (pct >= 90 ? 'Sangat Baik' : pct >= 75 ? 'Baik' : 'Perlu Perhatian');
++
+ export default function WaliPresensi() {
+-  const [loading, setLoading] = useState(true);
+-  const [currentMonth, setCurrentMonth] = useState('Agustus 2026');
+-  const [selectedFilter, setSelectedFilter] = useState('Semua');
+-  const location = useLocation();
+   const navigate = useNavigate();
++  const [studentId] = useWaliStudent();
++  const [month, setMonth] = useState(null); // "yyyy-MM"; null = bulan berjalan
++  const [filter, setFilter] = useState('Semua');
++
++  const result = useApi((signal) => getAttendance(studentId, month, signal), [studentId, month]);
++  const data = result.data;
++
++  if (result.loading && !data) return <LoadingSpinner />;
++
++  const header = (
++    <div className="flex items-center justify-between mb-4">
++      <button
++        onClick={() => navigate('/wali')}
++        className="p-2 hover:bg-gray-100 rounded-full transition"
++      >
++        <ChevronLeft size={24} className="text-gray-600" />
++      </button>
++      <p className="text-lg font-semibold text-gray-800">Presensi</p>
++      <img
++        src={studentPhoto}
++        alt="Profile"
++        className="w-10 h-10 rounded-full object-cover border-2 border-blue-500"
++      />
++    </div>
++  );
+ 
+-  useEffect(() => {
+-    const timer = setTimeout(() => {
+-      setLoading(false);
+-    }, 1000);
+-    return () => clearTimeout(timer);
+-  }, []);
+-
+-  if (loading) return <LoadingSpinner />;
+-
+-  // Data dummy
+-  const attendanceSummary = {
+-    total: 20,
+-    hadir: 18,
+-    sakit: 1,
+-    izin: 0,
+-    alpa: 1,
+-    percentage: 96,
+-    status: 'Sangat Baik'
++  if (!data) {
++    return (
++      <WaliShell>
++        {header}
++        <ErrorState message={result.error} onRetry={result.reload} />
++      </WaliShell>
++    );
++  }
++
++  const { year, month: monthNumber } = data;
++  const monthLabel = new Date(year, monthNumber - 1, 1).toLocaleDateString('id-ID', {
++    month: 'long',
++    year: 'numeric',
++  });
++
++  const atCurrentMonth = isCurrentMonth(year, monthNumber);
++  const shiftMonth = (delta) => {
++    const d = new Date(year, monthNumber - 1 + delta, 1);
++    setMonth(monthKey(d.getFullYear(), d.getMonth() + 1));
+   };
+ 
+-  const calendarDays = [
+-    { day: 3, type: 'normal' },
+-    { day: 4, type: 'normal' },
+-    { day: 5, type: 'normal' },
+-    { day: 6, type: 'normal' },
+-    { day: 7, type: 'alpa' },
+-    { day: 8, type: 'sakit' },
+-    { day: 9, type: 'normal' },
+-    { day: 10, type: 'normal' },
+-    { day: 11, type: 'hadir' },
+-    { day: 12, type: 'normal' },
+-    { day: 13, type: 'normal' },
+-    { day: 14, type: 'normal' },
+-    { day: 15, type: 'normal' },
+-    { day: 16, type: 'normal' },
+-    { day: 17, type: 'normal' },
+-    { day: 18, type: 'normal' },
+-    { day: 19, type: 'normal' },
+-    { day: 20, type: 'normal' },
+-    { day: 21, type: 'normal' },
+-    { day: 22, type: 'normal' },
+-    { day: 23, type: 'normal' },
+-  ];
+-
+-  const weekDays = ['S', 'S', 'R', 'K', 'J', 'S', 'M'];
+-
+-  const historyData = [
+-    { date: 'Senin, 11 Agustus 2026', time: 'Jam masuk: 07:02', status: 'Hadir', statusColor: 'text-green-600' },
+-    { date: 'Jumat, 8 Agustus 2026', time: 'Sakit (Surat Dokter)', status: 'Sakit', statusColor: 'text-blue-600' },
+-    { date: 'Kamis, 7 Agustus 2026', time: 'Tanpa Keterangan', status: 'Alpa', statusColor: 'text-red-600' },
+-  ];
+-
+-  const filters = ['Semua', 'Hadir', 'Sakit', 'Izin'];
+-
+-  const bottomNav = [
+-    { icon: Home, label: 'Beranda', path: '/wali' },
+-    { icon: CalendarCheck, label: 'Presensi', path: '/wali/presensi' },
+-    { icon: AlertTriangle, label: 'Poin', path: '/wali/poin' },
+-    { icon: BookOpen, label: 'KAIH', path: '/wali/kaih' },
+-    { icon: User, label: 'Profil', path: '/wali/profil' },
+-  ];
+-
+-  const isActive = (path) => location.pathname === path;
+-
+-  const getDayColor = (type) => {
+-    switch(type) {
+-      case 'hadir': return 'bg-green-500 text-white';
+-      case 'sakit': return 'bg-blue-500 text-white';
+-      case 'alpa': return 'bg-red-500 text-white';
+-      default: return 'hover:bg-gray-100';
+-    }
++  // Kalender: hari pertama diratakan ke Senin.
++  const daysInMonth = new Date(year, monthNumber, 0).getDate();
++  const leadingBlanks = (new Date(year, monthNumber - 1, 1).getDay() + 6) % 7;
++  const statusByDay = new Map(data.days.map((d) => [Number(d.date.slice(8, 10)), d.status]));
++
++  const activeFilter = filters.find((f) => f.label === filter);
++  const history = data.days.filter(
++    (d) => !activeFilter?.statuses || activeFilter.statuses.includes(d.status),
++  );
++
++  const formatDay = (isoDate) =>
++    new Date(`${isoDate}T00:00:00`).toLocaleDateString('id-ID', {
++      weekday: 'long',
++      day: 'numeric',
++      month: 'long',
++      year: 'numeric',
++    });
++
++  const detail = (d) => {
++    if (d.checkInTime) return `Jam masuk: ${formatTime(d.checkInTime)}`;
++    return d.notes || 'Tanpa Keterangan';
+   };
+ 
+   return (
+-    <div className="min-h-screen bg-gray-50">
+-      {/* Konten Utama */}
+-      <div className="max-w-md mx-auto px-4 py-6 pb-24">
+-        {/* ============ HEADER ============ */}
+-        <div className="flex items-center justify-between mb-4">
+-          <button 
+-            onClick={() => navigate('/wali')}
+-            className="p-2 hover:bg-gray-100 rounded-full transition"
+-          >
+-            <ChevronLeft size={24} className="text-gray-600" />
+-          </button>
+-          <p className="text-lg font-semibold text-gray-800">Presensi</p>
+-          <img 
+-            src={studentPhoto} 
+-            alt="Profile"
+-            className="w-10 h-10 rounded-full object-cover border-2 border-blue-500"
+-          />
+-        </div>
++    <WaliShell>
++      {header}
+ 
+-        {/* ============ RINGKASAN PRESENSI ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
+-          <div className="flex items-center justify-between">
+-            <div>
+-              <p className="text-sm text-gray-500">Rasio Kehadiran</p>
+-              <p className="text-3xl font-bold text-gray-800">{attendanceSummary.percentage}%</p>
+-              <p className="text-sm font-semibold text-green-600">{attendanceSummary.status}</p>
+-            </div>
+-            <div className="flex items-center gap-6">
+-              <div className="text-center">
+-                <p className="text-lg font-bold text-gray-800">{attendanceSummary.hadir}</p>
+-                <p className="text-xs text-gray-400">Hadir</p>
+-              </div>
+-              <div className="text-center">
+-                <p className="text-lg font-bold text-gray-800">{attendanceSummary.sakit}</p>
+-                <p className="text-xs text-gray-400">Sakit</p>
+-              </div>
+-              <div className="text-center">
+-                <p className="text-lg font-bold text-gray-800">{attendanceSummary.izin}</p>
+-                <p className="text-xs text-gray-400">Izin</p>
+-              </div>
+-              <div className="text-center">
+-                <p className="text-lg font-bold text-gray-800">{attendanceSummary.alpa}</p>
+-                <p className="text-xs text-gray-400">Alpa</p>
+-              </div>
+-            </div>
+-          </div>
++      {result.error && (
++        <div className="mb-5">
++          <ErrorState message={result.error} onRetry={result.reload} />
+         </div>
+-
+-        {/* ============ KALENDER ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
+-          <div className="flex items-center justify-between mb-4">
+-            <p className="text-sm font-semibold text-gray-800">{currentMonth}</p>
+-            <div className="flex gap-2">
+-              <button className="p-1 hover:bg-gray-100 rounded-full transition">
+-                <ChevronLeft size={20} className="text-gray-500" />
+-              </button>
+-              <button className="p-1 hover:bg-gray-100 rounded-full transition">
+-                <ChevronRight size={20} className="text-gray-500" />
+-              </button>
+-            </div>
++      )}
++
++      {/* ============ RINGKASAN PRESENSI ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <div className="flex items-center justify-between">
++          <div>
++            <p className="text-sm text-gray-500">Rasio Kehadiran</p>
++            <p className="text-3xl font-bold text-gray-800">{data.percentage}%</p>
++            <p className="text-sm font-semibold text-green-600">{ratingLabel(data.percentage)}</p>
+           </div>
+-
+-          <div className="grid grid-cols-7 gap-1 mb-2">
+-            {weekDays.map((day, idx) => (
+-              <div key={idx} className="text-center text-xs font-medium text-gray-400 py-1">
+-                {day}
++          <div className="flex items-center gap-6">
++            {[
++              ['Hadir', data.present + data.late],
++              ['Sakit', data.sick],
++              ['Izin', data.permission],
++              ['Alpa', data.absent],
++            ].map(([label, value]) => (
++              <div key={label} className="text-center">
++                <p className="text-lg font-bold text-gray-800">{value}</p>
++                <p className="text-xs text-gray-400">{label}</p>
+               </div>
+             ))}
+           </div>
++        </div>
++      </div>
+ 
+-          <div className="grid grid-cols-7 gap-1">
+-            {calendarDays.map((item, idx) => (
+-              <div 
+-                key={idx} 
+-                className={`text-center py-2 rounded-full text-sm font-medium transition ${getDayColor(item.type)}`}
+-              >
+-                {item.day}
+-              </div>
+-            ))}
++      {/* ============ KALENDER ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <div className="flex items-center justify-between mb-4">
++          <p className="text-sm font-semibold text-gray-800 capitalize">{monthLabel}</p>
++          <div className="flex gap-2">
++            <button
++              onClick={() => shiftMonth(-1)}
++              aria-label="Bulan sebelumnya"
++              className="p-1 hover:bg-gray-100 rounded-full transition"
++            >
++              <ChevronLeft size={20} className="text-gray-500" />
++            </button>
++            <button
++              onClick={() => shiftMonth(1)}
++              disabled={atCurrentMonth}
++              aria-label="Bulan berikutnya"
++              className="p-1 hover:bg-gray-100 rounded-full transition disabled:opacity-30 disabled:hover:bg-transparent"
++            >
++              <ChevronRight size={20} className="text-gray-500" />
++            </button>
+           </div>
++        </div>
++
++        <div className="grid grid-cols-7 gap-1 mb-2">
++          {weekDays.map((day, idx) => (
++            <div key={idx} className="text-center text-xs font-medium text-gray-400 py-1">
++              {day}
++            </div>
++          ))}
++        </div>
+ 
+-          <div className="flex gap-2 mt-4 pt-4 border-t border-gray-100">
+-            {filters.map((filter) => (
+-              <button
+-                key={filter}
+-                onClick={() => setSelectedFilter(filter)}
+-                className={`px-4 py-1.5 rounded-full text-xs font-medium transition ${
+-                  selectedFilter === filter 
+-                    ? 'bg-blue-600 text-white' 
+-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
++        <div className="grid grid-cols-7 gap-1">
++          {Array.from({ length: leadingBlanks }, (_, i) => (
++            <div key={`blank-${i}`} />
++          ))}
++          {Array.from({ length: daysInMonth }, (_, i) => {
++            const day = i + 1;
++            const status = statusByDay.get(day);
++            return (
++              <div
++                key={day}
++                className={`text-center py-2 rounded-full text-sm font-medium transition ${
++                  DAY_COLOR[status] ?? 'hover:bg-gray-100'
+                 }`}
+               >
+-                {filter}
+-              </button>
+-            ))}
+-          </div>
++                {day}
++              </div>
++            );
++          })}
++        </div>
++
++        <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-gray-100">
++          {filters.map((f) => (
++            <button
++              key={f.label}
++              onClick={() => setFilter(f.label)}
++              className={`px-4 py-1.5 rounded-full text-xs font-medium transition ${
++                filter === f.label
++                  ? 'bg-blue-600 text-white'
++                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
++              }`}
++            >
++              {f.label}
++            </button>
++          ))}
+         </div>
++      </div>
+ 
+-        {/* ============ RIWAYAT PRESENSI ============ */}
+-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
+-          <p className="text-sm font-semibold text-gray-800 mb-3">Riwayat Presensi</p>
++      {/* ============ RIWAYAT PRESENSI ============ */}
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
++        <p className="text-sm font-semibold text-gray-800 mb-3">Riwayat Presensi</p>
++        {history.length === 0 ? (
++          <p className="text-sm text-gray-400 text-center py-4">Tidak ada data.</p>
++        ) : (
+           <div className="space-y-4">
+-            {historyData.map((item, idx) => (
+-              <div key={idx} className="border-b border-gray-100 last:border-0 pb-4 last:pb-0">
++            {history.map((item) => (
++              <div key={item.date} className="border-b border-gray-100 last:border-0 pb-4 last:pb-0">
+                 <div className="flex items-center justify-between">
+                   <div>
+-                    <p className="text-sm font-medium text-gray-800">{item.date}</p>
+-                    <p className="text-xs text-gray-400 mt-0.5">{item.time}</p>
++                    <p className="text-sm font-medium text-gray-800">{formatDay(item.date)}</p>
++                    <p className="text-xs text-gray-400 mt-0.5">{detail(item)}</p>
+                   </div>
+-                  <span className={`text-sm font-semibold ${item.statusColor}`}>
+-                    {item.status}
++                  <span className={`text-sm font-semibold ${STATUS_TEXT_COLOR[item.status] ?? ''}`}>
++                    {item.statusLabel}
+                   </span>
+                 </div>
+               </div>
+             ))}
+           </div>
+-        </div>
++        )}
+       </div>
+-
+-      {/* ============ BOTTOM NAVIGATION ============ */}
+-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 max-w-md mx-auto">
+-        <div className="flex items-center justify-around py-2">
+-          {bottomNav.map((item, idx) => (
+-            <button 
+-              key={idx} 
+-              onClick={() => navigate(item.path)}
+-              className="flex flex-col items-center gap-0.5 px-4 py-1"
+-            >
+-              <item.icon 
+-                size={22} 
+-                className={isActive(item.path) ? 'text-blue-600' : 'text-gray-400'} 
+-              />
+-              <span className={`text-[10px] font-medium ${isActive(item.path) ? 'text-blue-600' : 'text-gray-400'}`}>
+-                {item.label}
+-              </span>
+-            </button>
+-          ))}
+-        </div>
+-      </div>
+-    </div>
++    </WaliShell>
+   );
+-}
+\ No newline at end of file
++}
+diff --git a/src/pages/WaliProfil.jsx b/src/pages/WaliProfil.jsx
+new file mode 100644
+index 0000000..3a5d889
+--- /dev/null
++++ b/src/pages/WaliProfil.jsx
+@@ -0,0 +1,73 @@
++import { useNavigate } from 'react-router-dom';
++import { ChevronLeft, LogOut } from 'lucide-react';
++import LoadingSpinner from '../components/common/LoadingSpinner';
++import ErrorState from '../components/common/ErrorState';
++import WaliShell from '../components/wali/WaliShell';
++import useApi from '../hooks/useApi';
++import useAuth from '../hooks/useAuth';
++import { getChildren } from '../services/waliService';
++import studentPhoto from '../assets/student.png';
++
++export default function WaliProfil() {
++  const navigate = useNavigate();
++  const { user, logout } = useAuth();
++  const children = useApi((signal) => getChildren(signal), []);
++
++  const handleLogout = () => {
++    logout();
++    navigate('/wali/login', { replace: true });
++  };
++
++  return (
++    <WaliShell>
++      <div className="flex items-center justify-between mb-4">
++        <button
++          onClick={() => navigate('/wali')}
++          className="p-2 hover:bg-gray-100 rounded-full transition"
++        >
++          <ChevronLeft size={24} className="text-gray-600" />
++        </button>
++        <p className="text-lg font-semibold text-gray-800">Profil</p>
++        <img
++          src={studentPhoto}
++          alt="Profile"
++          className="w-10 h-10 rounded-full object-cover border-2 border-blue-500"
++        />
++      </div>
++
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <p className="text-xs text-gray-400">Wali Murid</p>
++        <p className="text-xl font-bold text-gray-800">{user?.fullName}</p>
++        <p className="text-sm text-gray-500">{user?.username}</p>
++      </div>
++
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <p className="text-sm font-semibold text-gray-800 mb-3">Anak</p>
++        {children.loading && !children.data && <LoadingSpinner />}
++        {children.error && <ErrorState message={children.error} onRetry={children.reload} />}
++        {children.data && children.data.length === 0 && (
++          <p className="text-sm text-gray-400">Belum ada siswa yang terhubung.</p>
++        )}
++        <div className="space-y-3">
++          {children.data?.map((c) => (
++            <div key={c.id} className="flex items-center justify-between">
++              <div>
++                <p className="text-sm font-medium text-gray-800">{c.name}</p>
++                <p className="text-xs text-gray-400">NIS {c.nis}</p>
++              </div>
++              <span className="text-xs text-gray-500">Kelas {c.className}</span>
++            </div>
++          ))}
++        </div>
++      </div>
++
++      <button
++        onClick={handleLogout}
++        className="flex items-center justify-center gap-2 w-full py-3 bg-white border border-red-100 text-red-500 rounded-2xl text-sm font-medium hover:bg-red-50 transition"
++      >
++        <LogOut size={18} />
++        Keluar
++      </button>
++    </WaliShell>
++  );
++}
+diff --git a/src/services/authService.js b/src/services/authService.js
+index 1ae98a5..59b1610 100644
+--- a/src/services/authService.js
++++ b/src/services/authService.js
+@@ -1,10 +1,8 @@
+ import api, { unwrap } from './api';
+ 
+-// Enum ClientType di BE: WEB = 1, MOBILE = 2. FE ini selalu web.
+-const CLIENT_TYPE_WEB = 1;
++// Enum ClientType di BE: WEB = 1, MOBILE = 2.
++export const CLIENT_TYPE = { WEB: 1, MOBILE: 2 };
+ 
+ /** POST /auth/login -> { userId, username, fullName, role, clientType, token, expiresAt } */
+-export const login = ({ username, password }) =>
+-  api
+-    .post('/auth/login', { username, password, clientType: CLIENT_TYPE_WEB })
+-    .then(unwrap);
++export const login = ({ username, password, clientType = CLIENT_TYPE.WEB }) =>
++  api.post('/auth/login', { username, password, clientType }).then(unwrap);
+diff --git a/src/services/waliService.js b/src/services/waliService.js
+new file mode 100644
+index 0000000..bdc17b8
+--- /dev/null
++++ b/src/services/waliService.js
+@@ -0,0 +1,22 @@
++import api, { unwrap } from './api';
++
++// studentId kosong = anak pertama milik wali yang login.
++const params = (studentId, extra = {}) => ({
++  ...(studentId ? { studentId } : {}),
++  ...extra,
++});
++
++export const getChildren = (signal) =>
++  api.get('/wali/students', { signal }).then(unwrap);
++
++export const getHome = (studentId, signal) =>
++  api.get('/wali/home', { params: params(studentId), signal }).then(unwrap);
++
++/** month: "yyyy-MM"; kosong = bulan berjalan. */
++export const getAttendance = (studentId, month, signal) =>
++  api
++    .get('/wali/attendance', { params: params(studentId, month ? { month } : {}), signal })
++    .then(unwrap);
++
++export const getPoints = (studentId, signal) =>
++  api.get('/wali/points', { params: params(studentId), signal }).then(unwrap);
+diff --git a/src/utils/format.js b/src/utils/format.js
+index 162e42f..9d1f20d 100644
+--- a/src/utils/format.js
++++ b/src/utils/format.js
+@@ -53,3 +53,18 @@ export function formatTime(isoUtc) {
+     minute: '2-digit',
+   });
+ }
++
++/** Sapaan menurut jam lokal. */
++export function greeting(date = new Date()) {
++  const h = date.getHours();
++  if (h < 11) return 'Selamat pagi';
++  if (h < 15) return 'Selamat siang';
++  if (h < 18) return 'Selamat sore';
++  return 'Selamat malam';
++}
++
++/** Apakah (year, month 1-12) adalah bulan berjalan menurut jam lokal. */
++export function isCurrentMonth(year, month) {
++  const now = new Date();
++  return year === now.getFullYear() && month === now.getMonth() + 1;
++}
+diff --git a/src/utils/roles.js b/src/utils/roles.js
+index f6d5e39..41905b0 100644
+--- a/src/utils/roles.js
++++ b/src/utils/roles.js
+@@ -7,13 +7,15 @@ export const ROLES = {
+ 
+ export const normalizeRole = (role) => (role || '').toUpperCase();
+ 
+-/** Halaman awal tiap role; null bila role tidak dikenal di aplikasi web. */
++/** Halaman awal tiap role; null bila role tidak dikenal. */
+ export function homePathForRole(role) {
+   switch (normalizeRole(role)) {
+     case ROLES.ADMIN:
+       return '/admin';
+     case ROLES.SCAN_OFFICER:
+       return '/scan';
++    case ROLES.GUARDIAN:
++      return '/wali';
+     default:
+       return null;
+   }
+-- 
+2.43.0
+

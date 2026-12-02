@@ -7,13 +7,15 @@ export const ROLES = {
 
 export const normalizeRole = (role) => (role || '').toUpperCase();
 
-/** Halaman awal tiap role; null bila role tidak dikenal di aplikasi web. */
+/** Halaman awal tiap role; null bila role tidak dikenal. */
 export function homePathForRole(role) {
   switch (normalizeRole(role)) {
     case ROLES.ADMIN:
       return '/admin';
     case ROLES.SCAN_OFFICER:
       return '/scan';
+    case ROLES.GUARDIAN:
+      return '/wali';
     default:
       return null;
   }

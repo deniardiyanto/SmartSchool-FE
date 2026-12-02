@@ -53,3 +53,24 @@ export function formatTime(isoUtc) {
     minute: '2-digit',
   });
 }
+
+/** Sapaan menurut jam lokal. */
+export function greeting(date = new Date()) {
+  const h = date.getHours();
+  if (h < 11) return 'Selamat pagi';
+  if (h < 15) return 'Selamat siang';
+  if (h < 18) return 'Selamat sore';
+  return 'Selamat malam';
+}
+
+/** Apakah (year, month 1-12) adalah bulan berjalan menurut jam lokal. */
+export function isCurrentMonth(year, month) {
+  const now = new Date();
+  return year === now.getFullYear() && month === now.getMonth() + 1;
+}
+
+/** Apakah waktu dari server (UTC) sudah lewat dari sekarang. */
+export function isPast(isoUtc) {
+  if (!isoUtc) return false;
+  return parseUtc(isoUtc).getTime() < Date.now();
+}

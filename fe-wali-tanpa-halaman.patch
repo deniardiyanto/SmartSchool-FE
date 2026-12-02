@@ -1,0 +1,451 @@
+From 5111966d5d776257afcedaaeae3a69b2585b5aef Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 12:16:51 +0700
+Subject: [PATCH] Wali: integrasi API (login mobile, beranda, presensi, poin,
+ profil)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ src/components/auth/ProtectedRoute.jsx |   6 +-
+ src/components/wali/WaliShell.jsx      |  44 ++++++++++
+ src/context/AuthProvider.jsx           |   7 +-
+ src/hooks/useWaliStudent.js            |  26 ++++++
+ src/pages/WaliLoginPage.jsx            | 115 +++++++++++++++++++++++++
+ src/pages/WaliProfil.jsx               |  73 ++++++++++++++++
+ src/services/authService.js            |  10 +--
+ src/services/waliService.js            |  22 +++++
+ src/utils/format.js                    |  15 ++++
+ src/utils/roles.js                     |   4 +-
+ 10 files changed, 309 insertions(+), 13 deletions(-)
+ create mode 100644 src/components/wali/WaliShell.jsx
+ create mode 100644 src/hooks/useWaliStudent.js
+ create mode 100644 src/pages/WaliLoginPage.jsx
+ create mode 100644 src/pages/WaliProfil.jsx
+ create mode 100644 src/services/waliService.js
+
+diff --git a/src/components/auth/ProtectedRoute.jsx b/src/components/auth/ProtectedRoute.jsx
+index fc33c88..8849364 100644
+--- a/src/components/auth/ProtectedRoute.jsx
++++ b/src/components/auth/ProtectedRoute.jsx
+@@ -7,17 +7,17 @@ import { homePathForRole, normalizeRole } from '../../utils/roles';
+  * Catatan: ini pembatas tampilan di sisi FE saja; keamanan sebenarnya
+  * tetap harus dijaga oleh validasi token di BE.
+  */
+-export default function ProtectedRoute({ roles }) {
++export default function ProtectedRoute({ roles, loginPath = '/login' }) {
+   const { isAuthenticated, user } = useAuth();
+   const location = useLocation();
+ 
+   if (!isAuthenticated) {
+-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
++    return <Navigate to={loginPath} replace state={{ from: location.pathname }} />;
+   }
+ 
+   if (roles && !roles.includes(normalizeRole(user?.role))) {
+     // Role tidak cocok: arahkan ke halaman miliknya (atau login bila tidak dikenal).
+-    return <Navigate to={homePathForRole(user?.role) ?? '/login'} replace />;
++    return <Navigate to={homePathForRole(user?.role) ?? loginPath} replace />;
+   }
+ 
+   return <Outlet />;
+diff --git a/src/components/wali/WaliShell.jsx b/src/components/wali/WaliShell.jsx
+new file mode 100644
+index 0000000..3c4e05b
+--- /dev/null
++++ b/src/components/wali/WaliShell.jsx
+@@ -0,0 +1,44 @@
++import { useLocation, useNavigate } from 'react-router-dom';
++import { AlertTriangle, BookOpen, CalendarCheck, Home, User } from 'lucide-react';
++
++const bottomNav = [
++  { icon: Home, label: 'Beranda', path: '/wali' },
++  { icon: CalendarCheck, label: 'Presensi', path: '/wali/presensi' },
++  { icon: AlertTriangle, label: 'Poin', path: '/wali/poin' },
++  { icon: BookOpen, label: 'KAIH', path: '/wali/kaih' },
++  { icon: User, label: 'Profil', path: '/wali/profil' },
++];
++
++/** Kerangka halaman wali (mobile): konten + navigasi bawah. */
++export default function WaliShell({ children }) {
++  const location = useLocation();
++  const navigate = useNavigate();
++  const isActive = (path) => location.pathname === path;
++
++  return (
++    <div className="min-h-screen bg-gray-50">
++      <div className="max-w-md mx-auto px-4 py-6 pb-24">{children}</div>
++
++      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 max-w-md mx-auto">
++        <div className="flex items-center justify-around py-2">
++          {bottomNav.map((item) => (
++            <button
++              key={item.path}
++              onClick={() => navigate(item.path)}
++              className="flex flex-col items-center gap-0.5 px-4 py-1"
++            >
++              <item.icon size={22} className={isActive(item.path) ? 'text-blue-600' : 'text-gray-400'} />
++              <span
++                className={`text-[10px] font-medium ${
++                  isActive(item.path) ? 'text-blue-600' : 'text-gray-400'
++                }`}
++              >
++                {item.label}
++              </span>
++            </button>
++          ))}
++        </div>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/context/AuthProvider.jsx b/src/context/AuthProvider.jsx
+index 20140ac..e002ce7 100644
+--- a/src/context/AuthProvider.jsx
++++ b/src/context/AuthProvider.jsx
+@@ -1,6 +1,6 @@
+ import { useCallback, useEffect, useMemo, useState } from 'react';
+ import { AuthContext } from './authContext';
+-import { login as loginRequest } from '../services/authService';
++import { CLIENT_TYPE, login as loginRequest } from '../services/authService';
+ import { clearAuth, loadAuth, saveAuth, UNAUTHORIZED_EVENT } from '../utils/authStorage';
+ import { parseUtc } from '../utils/format';
+ 
+@@ -12,8 +12,9 @@ export default function AuthProvider({ children }) {
+     setAuth(null);
+   }, []);
+ 
+-  const login = useCallback(async (username, password) => {
+-    const data = await loginRequest({ username, password });
++  // clientType: CLIENT_TYPE.WEB (admin/petugas) atau CLIENT_TYPE.MOBILE (wali murid).
++  const login = useCallback(async (username, password, clientType = CLIENT_TYPE.WEB) => {
++    const data = await loginRequest({ username, password, clientType });
+     const next = {
+       token: data.token,
+       expiresAt: data.expiresAt,
+diff --git a/src/hooks/useWaliStudent.js b/src/hooks/useWaliStudent.js
+new file mode 100644
+index 0000000..aca1f25
+--- /dev/null
++++ b/src/hooks/useWaliStudent.js
+@@ -0,0 +1,26 @@
++import { useCallback, useState } from 'react';
++
++const KEY = 'smartschool.wali.student';
++
++/** Anak yang sedang dipilih wali; disimpan di browser agar sama di semua halaman. */
++export default function useWaliStudent() {
++  const [studentId, setId] = useState(() => {
++    try {
++      return localStorage.getItem(KEY) || null;
++    } catch {
++      return null;
++    }
++  });
++
++  const setStudentId = useCallback((id) => {
++    setId(id || null);
++    try {
++      if (id) localStorage.setItem(KEY, id);
++      else localStorage.removeItem(KEY);
++    } catch {
++      // diabaikan
++    }
++  }, []);
++
++  return [studentId, setStudentId];
++}
+diff --git a/src/pages/WaliLoginPage.jsx b/src/pages/WaliLoginPage.jsx
+new file mode 100644
+index 0000000..8863f82
+--- /dev/null
++++ b/src/pages/WaliLoginPage.jsx
+@@ -0,0 +1,115 @@
++import { useState } from 'react';
++import { Navigate, useNavigate } from 'react-router-dom';
++import { AlertCircle, Eye, EyeOff } from 'lucide-react';
++import useAuth from '../hooks/useAuth';
++import { getErrorMessage } from '../services/api';
++import { CLIENT_TYPE } from '../services/authService';
++import { ROLES, normalizeRole } from '../utils/roles';
++
++export default function WaliLoginPage() {
++  const { isAuthenticated, user, login, logout } = useAuth();
++  const navigate = useNavigate();
++
++  const [username, setUsername] = useState('');
++  const [password, setPassword] = useState('');
++  const [showPassword, setShowPassword] = useState(false);
++  const [submitting, setSubmitting] = useState(false);
++  const [error, setError] = useState(null);
++
++  if (isAuthenticated && normalizeRole(user?.role) === ROLES.GUARDIAN) {
++    return <Navigate to="/wali" replace />;
++  }
++
++  const handleSubmit = async (e) => {
++    e.preventDefault();
++    if (submitting) return;
++
++    if (!username.trim()) return setError('Username wajib diisi.');
++    if (password.length < 6) return setError('Password minimal 6 karakter.');
++
++    setSubmitting(true);
++    setError(null);
++    try {
++      const loggedIn = await login(username.trim(), password, CLIENT_TYPE.MOBILE);
++      if (normalizeRole(loggedIn.role) !== ROLES.GUARDIAN) {
++        logout();
++        throw new Error('Akun ini bukan akun wali murid.');
++      }
++      navigate('/wali', { replace: true });
++    } catch (err) {
++      setError(getErrorMessage(err));
++      setSubmitting(false);
++    }
++  };
++
++  return (
++    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
++      <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
++        <div className="mb-6">
++          <p className="text-xs font-medium text-gray-500">SMAN 1 Kota Mungkid</p>
++          <h1 className="text-2xl font-bold text-gray-800">Masuk Wali Murid</h1>
++          <p className="text-sm text-gray-400 mt-1">Gunakan akun yang diberikan sekolah.</p>
++        </div>
++
++        {error && (
++          <div
++            role="alert"
++            className="flex items-start gap-2 bg-red-50 border border-red-100 text-red-700 rounded-lg px-3 py-2 text-sm mb-4"
++          >
++            <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
++            <span>{error}</span>
++          </div>
++        )}
++
++        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
++          <div>
++            <label htmlFor="wali-username" className="block text-sm font-medium text-gray-700 mb-1">
++              Username
++            </label>
++            <input
++              id="wali-username"
++              type="text"
++              autoComplete="username"
++              autoFocus
++              value={username}
++              onChange={(e) => setUsername(e.target.value)}
++              className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
++            />
++          </div>
++
++          <div>
++            <label htmlFor="wali-password" className="block text-sm font-medium text-gray-700 mb-1">
++              Password
++            </label>
++            <div className="relative">
++              <input
++                id="wali-password"
++                type={showPassword ? 'text' : 'password'}
++                autoComplete="current-password"
++                value={password}
++                onChange={(e) => setPassword(e.target.value)}
++                className="w-full px-3 pr-10 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
++              />
++              <button
++                type="button"
++                onClick={() => setShowPassword((v) => !v)}
++                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
++                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
++              >
++                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
++              </button>
++            </div>
++          </div>
++
++          <button
++            type="submit"
++            disabled={submitting}
++            className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition"
++          >
++            {submitting ? 'Memproses...' : 'Masuk'}
++          </button>
++        </form>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/pages/WaliProfil.jsx b/src/pages/WaliProfil.jsx
+new file mode 100644
+index 0000000..3a5d889
+--- /dev/null
++++ b/src/pages/WaliProfil.jsx
+@@ -0,0 +1,73 @@
++import { useNavigate } from 'react-router-dom';
++import { ChevronLeft, LogOut } from 'lucide-react';
++import LoadingSpinner from '../components/common/LoadingSpinner';
++import ErrorState from '../components/common/ErrorState';
++import WaliShell from '../components/wali/WaliShell';
++import useApi from '../hooks/useApi';
++import useAuth from '../hooks/useAuth';
++import { getChildren } from '../services/waliService';
++import studentPhoto from '../assets/student.png';
++
++export default function WaliProfil() {
++  const navigate = useNavigate();
++  const { user, logout } = useAuth();
++  const children = useApi((signal) => getChildren(signal), []);
++
++  const handleLogout = () => {
++    logout();
++    navigate('/wali/login', { replace: true });
++  };
++
++  return (
++    <WaliShell>
++      <div className="flex items-center justify-between mb-4">
++        <button
++          onClick={() => navigate('/wali')}
++          className="p-2 hover:bg-gray-100 rounded-full transition"
++        >
++          <ChevronLeft size={24} className="text-gray-600" />
++        </button>
++        <p className="text-lg font-semibold text-gray-800">Profil</p>
++        <img
++          src={studentPhoto}
++          alt="Profile"
++          className="w-10 h-10 rounded-full object-cover border-2 border-blue-500"
++        />
++      </div>
++
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <p className="text-xs text-gray-400">Wali Murid</p>
++        <p className="text-xl font-bold text-gray-800">{user?.fullName}</p>
++        <p className="text-sm text-gray-500">{user?.username}</p>
++      </div>
++
++      <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
++        <p className="text-sm font-semibold text-gray-800 mb-3">Anak</p>
++        {children.loading && !children.data && <LoadingSpinner />}
++        {children.error && <ErrorState message={children.error} onRetry={children.reload} />}
++        {children.data && children.data.length === 0 && (
++          <p className="text-sm text-gray-400">Belum ada siswa yang terhubung.</p>
++        )}
++        <div className="space-y-3">
++          {children.data?.map((c) => (
++            <div key={c.id} className="flex items-center justify-between">
++              <div>
++                <p className="text-sm font-medium text-gray-800">{c.name}</p>
++                <p className="text-xs text-gray-400">NIS {c.nis}</p>
++              </div>
++              <span className="text-xs text-gray-500">Kelas {c.className}</span>
++            </div>
++          ))}
++        </div>
++      </div>
++
++      <button
++        onClick={handleLogout}
++        className="flex items-center justify-center gap-2 w-full py-3 bg-white border border-red-100 text-red-500 rounded-2xl text-sm font-medium hover:bg-red-50 transition"
++      >
++        <LogOut size={18} />
++        Keluar
++      </button>
++    </WaliShell>
++  );
++}
+diff --git a/src/services/authService.js b/src/services/authService.js
+index 1ae98a5..59b1610 100644
+--- a/src/services/authService.js
++++ b/src/services/authService.js
+@@ -1,10 +1,8 @@
+ import api, { unwrap } from './api';
+ 
+-// Enum ClientType di BE: WEB = 1, MOBILE = 2. FE ini selalu web.
+-const CLIENT_TYPE_WEB = 1;
++// Enum ClientType di BE: WEB = 1, MOBILE = 2.
++export const CLIENT_TYPE = { WEB: 1, MOBILE: 2 };
+ 
+ /** POST /auth/login -> { userId, username, fullName, role, clientType, token, expiresAt } */
+-export const login = ({ username, password }) =>
+-  api
+-    .post('/auth/login', { username, password, clientType: CLIENT_TYPE_WEB })
+-    .then(unwrap);
++export const login = ({ username, password, clientType = CLIENT_TYPE.WEB }) =>
++  api.post('/auth/login', { username, password, clientType }).then(unwrap);
+diff --git a/src/services/waliService.js b/src/services/waliService.js
+new file mode 100644
+index 0000000..bdc17b8
+--- /dev/null
++++ b/src/services/waliService.js
+@@ -0,0 +1,22 @@
++import api, { unwrap } from './api';
++
++// studentId kosong = anak pertama milik wali yang login.
++const params = (studentId, extra = {}) => ({
++  ...(studentId ? { studentId } : {}),
++  ...extra,
++});
++
++export const getChildren = (signal) =>
++  api.get('/wali/students', { signal }).then(unwrap);
++
++export const getHome = (studentId, signal) =>
++  api.get('/wali/home', { params: params(studentId), signal }).then(unwrap);
++
++/** month: "yyyy-MM"; kosong = bulan berjalan. */
++export const getAttendance = (studentId, month, signal) =>
++  api
++    .get('/wali/attendance', { params: params(studentId, month ? { month } : {}), signal })
++    .then(unwrap);
++
++export const getPoints = (studentId, signal) =>
++  api.get('/wali/points', { params: params(studentId), signal }).then(unwrap);
+diff --git a/src/utils/format.js b/src/utils/format.js
+index 162e42f..9d1f20d 100644
+--- a/src/utils/format.js
++++ b/src/utils/format.js
+@@ -53,3 +53,18 @@ export function formatTime(isoUtc) {
+     minute: '2-digit',
+   });
+ }
++
++/** Sapaan menurut jam lokal. */
++export function greeting(date = new Date()) {
++  const h = date.getHours();
++  if (h < 11) return 'Selamat pagi';
++  if (h < 15) return 'Selamat siang';
++  if (h < 18) return 'Selamat sore';
++  return 'Selamat malam';
++}
++
++/** Apakah (year, month 1-12) adalah bulan berjalan menurut jam lokal. */
++export function isCurrentMonth(year, month) {
++  const now = new Date();
++  return year === now.getFullYear() && month === now.getMonth() + 1;
++}
+diff --git a/src/utils/roles.js b/src/utils/roles.js
+index f6d5e39..41905b0 100644
+--- a/src/utils/roles.js
++++ b/src/utils/roles.js
+@@ -7,13 +7,15 @@ export const ROLES = {
+ 
+ export const normalizeRole = (role) => (role || '').toUpperCase();
+ 
+-/** Halaman awal tiap role; null bila role tidak dikenal di aplikasi web. */
++/** Halaman awal tiap role; null bila role tidak dikenal. */
+ export function homePathForRole(role) {
+   switch (normalizeRole(role)) {
+     case ROLES.ADMIN:
+       return '/admin';
+     case ROLES.SCAN_OFFICER:
+       return '/scan';
++    case ROLES.GUARDIAN:
++      return '/wali';
+     default:
+       return null;
+   }
+-- 
+2.43.0
+

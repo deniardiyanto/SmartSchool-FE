@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuthContext } from './authContext';
-import { login as loginRequest } from '../services/authService';
+import { CLIENT_TYPE, login as loginRequest } from '../services/authService';
 import { clearAuth, loadAuth, saveAuth, UNAUTHORIZED_EVENT } from '../utils/authStorage';
 import { parseUtc } from '../utils/format';
 
@@ -12,8 +12,9 @@ export default function AuthProvider({ children }) {
     setAuth(null);
   }, []);
 
-  const login = useCallback(async (username, password) => {
-    const data = await loginRequest({ username, password });
+  // clientType: CLIENT_TYPE.WEB (admin/petugas) atau CLIENT_TYPE.MOBILE (wali murid).
+  const login = useCallback(async (username, password, clientType = CLIENT_TYPE.WEB) => {
+    const data = await loginRequest({ username, password, clientType });
     const next = {
       token: data.token,
       expiresAt: data.expiresAt,

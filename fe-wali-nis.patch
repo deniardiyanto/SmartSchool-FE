@@ -1,0 +1,59 @@
+From 0d8f55f234acb9e7883d383bdf3430dd77336a26 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 15:42:16 +0700
+Subject: [PATCH] Login wali memakai NIS siswa (sesuai AuthService mobile)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ src/pages/WaliLoginPage.jsx | 6 +++---
+ src/pages/WaliProfil.jsx    | 2 +-
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/src/pages/WaliLoginPage.jsx b/src/pages/WaliLoginPage.jsx
+index 8863f82..6dbd231 100644
+--- a/src/pages/WaliLoginPage.jsx
++++ b/src/pages/WaliLoginPage.jsx
+@@ -24,7 +24,7 @@ export default function WaliLoginPage() {
+     e.preventDefault();
+     if (submitting) return;
+ 
+-    if (!username.trim()) return setError('Username wajib diisi.');
++    if (!username.trim()) return setError('NIS wajib diisi.');
+     if (password.length < 6) return setError('Password minimal 6 karakter.');
+ 
+     setSubmitting(true);
+@@ -48,7 +48,7 @@ export default function WaliLoginPage() {
+         <div className="mb-6">
+           <p className="text-xs font-medium text-gray-500">SMAN 1 Kota Mungkid</p>
+           <h1 className="text-2xl font-bold text-gray-800">Masuk Wali Murid</h1>
+-          <p className="text-sm text-gray-400 mt-1">Gunakan akun yang diberikan sekolah.</p>
++          <p className="text-sm text-gray-400 mt-1">Masuk dengan NIS anak dan password akun wali.</p>
+         </div>
+ 
+         {error && (
+@@ -64,7 +64,7 @@ export default function WaliLoginPage() {
+         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+           <div>
+             <label htmlFor="wali-username" className="block text-sm font-medium text-gray-700 mb-1">
+-              Username
++              NIS Siswa
+             </label>
+             <input
+               id="wali-username"
+diff --git a/src/pages/WaliProfil.jsx b/src/pages/WaliProfil.jsx
+index 3a5d889..707fc57 100644
+--- a/src/pages/WaliProfil.jsx
++++ b/src/pages/WaliProfil.jsx
+@@ -38,7 +38,7 @@ export default function WaliProfil() {
+       <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
+         <p className="text-xs text-gray-400">Wali Murid</p>
+         <p className="text-xl font-bold text-gray-800">{user?.fullName}</p>
+-        <p className="text-sm text-gray-500">{user?.username}</p>
++        <p className="text-sm text-gray-500">Login dengan NIS {user?.username}</p>
+       </div>
+ 
+       <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-5">
+-- 
+2.43.0
+

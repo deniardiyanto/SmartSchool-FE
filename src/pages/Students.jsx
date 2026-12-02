@@ -3,11 +3,13 @@ import PageHeader from '../components/common/PageHeader';
 import StudentsTab from '../components/master/StudentsTab';
 import ClassRoomsTab from '../components/master/ClassRoomsTab';
 import GuardiansTab from '../components/master/GuardiansTab';
+import BarcodeCardsTab from '../components/master/BarcodeCardsTab';
 
 const TABS = [
   { key: 'students', label: 'Siswa', Component: StudentsTab },
   { key: 'classrooms', label: 'Kelas', Component: ClassRoomsTab },
   { key: 'guardians', label: 'Wali Murid', Component: GuardiansTab },
+  { key: 'barcodes', label: 'Barcode', Component: BarcodeCardsTab },
 ];
 
 export default function Students() {
@@ -16,7 +18,7 @@ export default function Students() {
 
   return (
     <div>
-      <PageHeader title="Data Siswa" subtitle="Kelola siswa, kelas, dan wali murid" />
+      <PageHeader title="Data Siswa" subtitle="Kelola siswa, kelas, wali murid, dan kartu barcode" />
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
         {TABS.map((t) => (
