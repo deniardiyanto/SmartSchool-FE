@@ -1,0 +1,535 @@
+From 99f41c0d1884cdbd3f5098ef10145e579da73987 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 3 Dec 2026 09:55:17 +0700
+Subject: [PATCH] Impor Excel satu template di halaman Data Siswa
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ src/components/master/ClassRoomsTab.jsx | 18 +-----
+ src/components/master/GuardiansTab.jsx  | 18 +-----
+ src/components/master/ImportModal.jsx   | 49 +++++++---------
+ src/components/master/StudentsTab.jsx   | 22 +------
+ src/data/helpContent.js                 | 30 +++++-----
+ src/data/importTemplates.js             | 76 +++++++++++--------------
+ src/pages/Students.jsx                  | 27 ++++++++-
+ src/services/importService.js           |  8 +--
+ 8 files changed, 97 insertions(+), 151 deletions(-)
+
+diff --git a/src/components/master/ClassRoomsTab.jsx b/src/components/master/ClassRoomsTab.jsx
+index 1878cd3..be1720f 100644
+--- a/src/components/master/ClassRoomsTab.jsx
++++ b/src/components/master/ClassRoomsTab.jsx
+@@ -1,16 +1,13 @@
+ import { useState } from 'react';
+-import { Plus, Upload } from 'lucide-react';
++import { Plus } from 'lucide-react';
+ import SearchInput from '../common/SearchInput';
+ import Pagination from '../common/Pagination';
+ import ErrorState from '../common/ErrorState';
+ import Modal from '../common/Modal';
+-import ImportModal from './ImportModal';
+ import useApi from '../../hooks/useApi';
+ import useDebounce from '../../hooks/useDebounce';
+ import { getErrorMessage } from '../../services/api';
+ import { getClassRooms, createClassRoom, updateClassRoom, deleteClassRoom } from '../../services/classRoomService';
+-import { importClassRooms } from '../../services/importService';
+-import { IMPORT_TEMPLATES } from '../../data/importTemplates';
+ 
+ const PAGE_SIZE = 10;
+ const inputCls =
+@@ -96,7 +93,6 @@ export default function ClassRoomsTab() {
+   const [page, setPage] = useState(1);
+   const [editor, setEditor] = useState(null);
+   const [deleting, setDeleting] = useState(null);
+-  const [importing, setImporting] = useState(false);
+   const [actionError, setActionError] = useState(null);
+   const keyword = useDebounce(search.trim());
+ 
+@@ -123,9 +119,6 @@ export default function ClassRoomsTab() {
+       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Cari kode atau nama kelas..." />
+         <div className="flex items-center gap-3">
+-          <button onClick={() => setImporting(true)} className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50">
+-            <Upload size={16} /> Impor Excel
+-          </button>
+           <button onClick={() => setEditor({ initial: null })} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700">
+             <Plus size={16} /> Tambah Kelas
+           </button>
+@@ -181,15 +174,6 @@ export default function ClassRoomsTab() {
+         <ClassRoomForm initial={editor.initial} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); setActionError(null); list.reload(); }} />
+       )}
+ 
+-      {importing && (
+-        <ImportModal
+-          template={IMPORT_TEMPLATES.classRooms}
+-          onImport={(file) => importClassRooms(file)}
+-          onClose={() => setImporting(false)}
+-          onDone={list.reload}
+-        />
+-      )}
+-
+       {deleting && (
+         <Modal
+           title="Hapus Kelas"
+diff --git a/src/components/master/GuardiansTab.jsx b/src/components/master/GuardiansTab.jsx
+index 152ebf8..ba6fc71 100644
+--- a/src/components/master/GuardiansTab.jsx
++++ b/src/components/master/GuardiansTab.jsx
+@@ -1,16 +1,13 @@
+ import { useState } from 'react';
+-import { Plus, Upload } from 'lucide-react';
++import { Plus } from 'lucide-react';
+ import SearchInput from '../common/SearchInput';
+ import Pagination from '../common/Pagination';
+ import ErrorState from '../common/ErrorState';
+ import Modal from '../common/Modal';
+-import ImportModal from './ImportModal';
+ import useApi from '../../hooks/useApi';
+ import useDebounce from '../../hooks/useDebounce';
+ import { getErrorMessage } from '../../services/api';
+ import { getGuardians, createGuardian, updateGuardian, deleteGuardian } from '../../services/guardianService';
+-import { importGuardians } from '../../services/importService';
+-import { IMPORT_TEMPLATES } from '../../data/importTemplates';
+ 
+ const PAGE_SIZE = 10;
+ const inputCls =
+@@ -116,7 +113,6 @@ export default function GuardiansTab() {
+   const [page, setPage] = useState(1);
+   const [editor, setEditor] = useState(null);
+   const [deleting, setDeleting] = useState(null);
+-  const [importing, setImporting] = useState(false);
+   const [actionError, setActionError] = useState(null);
+   const keyword = useDebounce(search.trim());
+ 
+@@ -143,9 +139,6 @@ export default function GuardiansTab() {
+       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Cari nama atau nomor wali..." />
+         <div className="flex items-center gap-3">
+-          <button onClick={() => setImporting(true)} className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50">
+-            <Upload size={16} /> Impor Excel
+-          </button>
+           <button onClick={() => setEditor({ initial: null })} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700">
+             <Plus size={16} /> Tambah Wali
+           </button>
+@@ -201,15 +194,6 @@ export default function GuardiansTab() {
+         <GuardianForm initial={editor.initial} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); setActionError(null); list.reload(); }} />
+       )}
+ 
+-      {importing && (
+-        <ImportModal
+-          template={IMPORT_TEMPLATES.guardians}
+-          onImport={(file) => importGuardians(file)}
+-          onClose={() => setImporting(false)}
+-          onDone={list.reload}
+-        />
+-      )}
+-
+       {deleting && (
+         <Modal
+           title="Hapus Wali Murid"
+diff --git a/src/components/master/ImportModal.jsx b/src/components/master/ImportModal.jsx
+index 502ee23..383bf10 100644
+--- a/src/components/master/ImportModal.jsx
++++ b/src/components/master/ImportModal.jsx
+@@ -3,20 +3,19 @@ import { Download, Upload } from 'lucide-react';
+ import Modal from '../common/Modal';
+ import { buildXlsx, downloadBlob } from '../../utils/xlsx';
+ import { parseImportError } from '../../services/importService';
++import { IMPORT_AUTO_CODES } from '../../data/importTemplates';
+ 
+ const inputCls =
+   'w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
+ 
+ /**
+  * @param template     entri dari IMPORT_TEMPLATES
+- * @param onImport     (file, academicYear) => Promise<{ successRows, totalRows }>
+- * @param academicYears saran tahun ajaran (untuk impor siswa)
++ * @param onImport     (file) => Promise<hasil impor>
+  * @param onDone       dipanggil setelah impor berhasil, saat modal ditutup
+  */
+-export default function ImportModal({ template, onImport, academicYears = [], onClose, onDone }) {
++export default function ImportModal({ template, onImport, onClose, onDone }) {
+   const fileRef = useRef(null);
+   const [file, setFile] = useState(null);
+-  const [academicYear, setAcademicYear] = useState(academicYears[0] ?? '');
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState(null); // { message, rows }
+   const [result, setResult] = useState(null);
+@@ -34,7 +33,7 @@ export default function ImportModal({ template, onImport, academicYears = [], on
+     setBusy(true);
+     setError(null);
+     try {
+-      const data = await onImport(file, academicYear.trim());
++      const data = await onImport(file);
+       setResult(data);
+     } catch (err) {
+       setError(parseImportError(err));
+@@ -43,7 +42,7 @@ export default function ImportModal({ template, onImport, academicYears = [], on
+     }
+   }
+ 
+-  const canSubmit = file && (!template.needsAcademicYear || academicYear.trim()) && !busy;
++  const canSubmit = file && !busy;
+ 
+   function close() {
+     if (result) onDone?.();
+@@ -76,8 +75,14 @@ export default function ImportModal({ template, onImport, academicYears = [], on
+       }
+     >
+       {result ? (
+-        <div className="text-sm text-green-700 bg-green-50 border border-green-100 rounded-lg px-4 py-3">
+-          Impor berhasil: {result.successRows} dari {result.totalRows} baris disimpan.
++        <div className="text-sm text-green-700 bg-green-50 border border-green-100 rounded-lg px-4 py-3 space-y-2">
++          <p className="font-medium">Impor berhasil: {result.successRows} dari {result.totalRows} baris disimpan.</p>
++          <ul className="list-disc pl-5 text-xs space-y-0.5">
++            <li>{result.studentsCreated ?? 0} siswa</li>
++            <li>{result.classRoomsCreated ?? 0} kelas baru</li>
++            <li>{result.guardiansCreated ?? 0} wali baru</li>
++            <li>{result.barcodeCardsCreated ?? 0} kartu barcode</li>
++          </ul>
+         </div>
+       ) : (
+         <div className="space-y-5">
+@@ -110,26 +115,14 @@ export default function ImportModal({ template, onImport, academicYears = [], on
+             </div>
+           </div>
+ 
+-          {template.needsAcademicYear && (
+-            <label className="block">
+-              <span className="block text-xs font-medium text-gray-600 mb-1">Tahun ajaran kelas *</span>
+-              <input
+-                list="academic-years"
+-                className={inputCls}
+-                value={academicYear}
+-                onChange={(e) => setAcademicYear(e.target.value)}
+-                placeholder="mis. 2026/2027"
+-              />
+-              <datalist id="academic-years">
+-                {academicYears.map((y) => (
+-                  <option key={y} value={y} />
+-                ))}
+-              </datalist>
+-              <span className="block text-xs text-gray-400 mt-1">
+-                Kode kelas di file dicocokkan dengan kelas pada tahun ajaran ini, jadi kelas harus sudah ada.
+-              </span>
+-            </label>
+-          )}
++          <div className="border border-blue-100 bg-blue-50 rounded-lg px-3 py-2 text-xs text-blue-800 space-y-1">
++            <p className="font-medium">Dibuat otomatis, tidak perlu diisi:</p>
++            {IMPORT_AUTO_CODES.map((c) => (
++              <p key={c.label}>
++                <span className="font-medium">{c.label}</span>: {c.pattern} (contoh {c.example})
++              </p>
++            ))}
++          </div>
+ 
+           <div>
+             <input
+diff --git a/src/components/master/StudentsTab.jsx b/src/components/master/StudentsTab.jsx
+index 214239b..c52b71c 100644
+--- a/src/components/master/StudentsTab.jsx
++++ b/src/components/master/StudentsTab.jsx
+@@ -1,10 +1,9 @@
+ import { useState } from 'react';
+-import { Plus, Upload } from 'lucide-react';
++import { Plus } from 'lucide-react';
+ import SearchInput from '../common/SearchInput';
+ import Pagination from '../common/Pagination';
+ import ErrorState from '../common/ErrorState';
+ import Modal from '../common/Modal';
+-import ImportModal from './ImportModal';
+ import useApi from '../../hooks/useApi';
+ import useDebounce from '../../hooks/useDebounce';
+ import { getErrorMessage } from '../../services/api';
+@@ -12,8 +11,6 @@ import { getStudents, createStudent, updateStudent, deleteStudent } from '../../
+ import { getClassRooms } from '../../services/classRoomService';
+ import { getGuardians } from '../../services/guardianService';
+ import { formatDate } from '../../utils/format';
+-import { importStudents } from '../../services/importService';
+-import { IMPORT_TEMPLATES } from '../../data/importTemplates';
+ 
+ const PAGE_SIZE = 10;
+ 
+@@ -166,7 +163,6 @@ export default function StudentsTab() {
+   const [page, setPage] = useState(1);
+   const [editor, setEditor] = useState(null); // null | { initial }
+   const [deleting, setDeleting] = useState(null);
+-  const [importing, setImporting] = useState(false);
+   const [actionError, setActionError] = useState(null);
+   const keyword = useDebounce(search.trim());
+ 
+@@ -216,12 +212,6 @@ export default function StudentsTab() {
+           {classList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+         </select>
+         <div className="ml-auto flex items-center gap-3">
+-          <button
+-            onClick={() => setImporting(true)}
+-            className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50"
+-          >
+-            <Upload size={16} /> Impor Excel
+-          </button>
+           <button
+             onClick={() => setEditor({ initial: null })}
+             className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700"
+@@ -290,16 +280,6 @@ export default function StudentsTab() {
+         />
+       )}
+ 
+-      {importing && (
+-        <ImportModal
+-          template={IMPORT_TEMPLATES.students}
+-          academicYears={[...new Set(classList.map((c) => c.academicYear).filter(Boolean))]}
+-          onImport={(file, academicYear) => importStudents(file, academicYear)}
+-          onClose={() => setImporting(false)}
+-          onDone={students.reload}
+-        />
+-      )}
+-
+       {deleting && (
+         <Modal
+           title="Hapus Siswa"
+diff --git a/src/data/helpContent.js b/src/data/helpContent.js
+index fe61bad..bc8e57b 100644
+--- a/src/data/helpContent.js
++++ b/src/data/helpContent.js
+@@ -12,7 +12,7 @@ export const ROLE_GUIDES = [
+     title: 'Admin Sekolah',
+     steps: [
+       'Buka Pengaturan dan isi Aturan Presensi (jam masuk dan pulang dalam WIB, toleransi, poin). Scan barcode tidak bisa dipakai sebelum aturan ini disimpan.',
+-      'Tambahkan kelas, wali murid, dan siswa di menu Data Siswa (tab Kelas, Wali Murid, dan Siswa), satu per satu atau lewat Impor Excel. Urutannya: Kelas, lalu Wali, lalu Siswa.',
++      'Tambahkan kelas, wali murid, dan siswa di menu Data Siswa, satu per satu atau sekaligus lewat satu template Impor Excel (kelas, wali, siswa, dan kartu barcode dibuat dalam satu kali impor).',
+       'Pantau Dashboard: statistik hari ini, rekap presensi, kelas terbaik, dan monitoring peserta didik.',
+       'Lihat riwayat kehadiran per tanggal di menu Presensi.',
+       'Setelah jam pulang, klik Tutup Hari di menu Presensi supaya siswa yang tidak scan ditandai Alpa.',
+@@ -130,32 +130,28 @@ export const FAQ_GROUPS = [
+     title: 'Impor Excel',
+     items: [
+       {
+-        q: 'Dalam urutan apa data harus diimpor?',
+-        a: 'Impor Kelas dulu, lalu Wali Murid, baru Siswa. Impor siswa mencari kelas dan wali yang sudah ada, jadi keduanya harus terdaftar lebih dulu.',
++        q: 'Apa yang diimpor lewat tombol Impor Excel?',
++        a: 'Satu template untuk semua: kelas, wali murid, siswa, dan kartu barcode sekaligus. Satu baris Excel adalah satu siswa. Kelas dan wali yang belum ada dibuat otomatis, jadi tidak perlu impor terpisah.',
+       },
+       {
+         q: 'Bagaimana format file Excel-nya?',
+         a: 'File harus berformat .xlsx. Baris pertama adalah header dan dilewati. Urutan kolom harus sama dengan template, jadi gunakan tombol Unduh template di jendela Impor, lalu isi mulai baris kedua.',
+       },
+       {
+-        q: 'Kenapa impor gagal dan tidak ada data yang tersimpan?',
+-        a: 'Impor bersifat semua atau tidak sama sekali. Jika satu baris saja salah, tidak ada baris yang disimpan. Daftar baris yang bermasalah ditampilkan (misalnya "Baris 3: ..."). Perbaiki baris tersebut lalu upload ulang.',
++        q: 'Bagaimana kode wali, nomor kartu, dan barcode dibuat?',
++        a: 'Otomatis. Kode wali: G + kode kelas + dua karakter belakang tahun ajaran + urutan 01, 02, dst (contoh G7A2701). Nomor kartu: B + kode kelas + dua karakter belakang tahun ajaran + urutan (contoh B7A2701). Isi barcode sama dengan NIS siswa. Urutan melanjutkan nomor yang sudah ada di sistem.',
+       },
+       {
+-        q: 'Apa yang harus diisi pada impor siswa?',
+-        a: 'Pilih atau isi Tahun Ajaran (kolom Kode Kelas dicocokkan dengan kelas pada tahun ajaran itu). Gender diisi Laki-laki atau Perempuan, Status diisi Aktif atau Tidak Aktif, dan tanggal berformat yyyy-MM-dd, misalnya 2010-05-17. Kolom wali diisi dengan Kode Wali (GuardianCode) yang terlihat di tab Wali Murid, bukan nomor telepon.',
++        q: 'Bagaimana kakak-adik memakai satu wali?',
++        a: 'Isi nomor HP wali yang sama pada baris kedua anak. Nomor yang sama dikenali sebagai wali yang sama, sehingga tidak dibuat dua kali. Kode wali memakai kelas anak yang tertulis lebih dulu.',
+       },
+       {
+-        q: 'Muncul pesan "Guardian dengan code ... tidak ditemukan". Apa artinya?',
+-        a: 'Kode wali yang ditulis di Excel belum terdaftar. Impor atau tambahkan wali itu lebih dulu, lalu periksa penulisan kodenya di tab Wali Murid.',
++        q: 'Kenapa impor gagal dan tidak ada data yang tersimpan?',
++        a: 'Impor bersifat semua atau tidak sama sekali. Jika satu baris saja salah, tidak ada baris yang disimpan. Daftar baris yang bermasalah ditampilkan (misalnya "Baris 3: ..."). Perbaiki baris tersebut lalu upload ulang.',
+       },
+       {
+         q: 'Apa yang dianggap duplikat dan ditolak?',
+-        a: 'NIS yang sudah ada, kombinasi kode kelas dan tahun ajaran yang sudah ada, kode wali atau nama wali yang sudah ada, serta baris ganda di dalam file yang sama.',
+-      },
+-      {
+-        q: 'Nilai apa yang diterima untuk hubungan wali (Relationship)?',
+-        a: 'Ayah atau Bapak, Ibu atau Mama, dan Wali. Nilai lain ditolak.',
++        a: 'NIS atau NISN yang sudah ada, serta NIS atau NISN ganda di dalam file yang sama. Kelas yang sama (kode dan tahun ajaran) tidak ditolak, tetapi dipakai ulang.',
+       },
+     ],
+   },
+@@ -164,15 +160,15 @@ export const FAQ_GROUPS = [
+     items: [
+       {
+         q: 'Aktivitas apa saja yang ditampilkan?',
+-        a: 'Lima aktivitas terbaru dari: siswa baru yang ditambahkan lewat form, impor siswa (satu entri per impor, bukan per siswa), presensi yang dibuat atau diubah manual, poin pelanggaran yang ditambah atau dikoreksi manual, dan Tutup Hari.',
++        a: 'Lima aktivitas terbaru dari: siswa baru yang ditambahkan lewat form, impor data (satu entri per impor, bukan per siswa), presensi yang dibuat atau diubah manual, poin pelanggaran yang ditambah atau dikoreksi manual, dan Tutup Hari.',
+       },
+       {
+         q: 'Kenapa siswa baru saya tidak muncul di Aktivitas Terbaru?',
+         a: 'Aktivitas hanya dicatat saat siswa ditambahkan lewat form atau diimpor, dan hanya untuk kejadian sesudah pencatatan itu aktif. Data yang dibuat sebelumnya tidak ikut tampil. Daftar ini juga hanya memuat lima aktivitas terbaru, sehingga yang lebih lama bergeser keluar.',
+       },
+       {
+-        q: 'Apakah scan barcode dan impor kelas atau wali tercatat?',
+-        a: 'Tidak. Scan barcode tidak dicatat di Aktivitas Terbaru, begitu juga impor kelas dan wali. Hasil scan dapat dilihat di menu Presensi.',
++        q: 'Apakah scan barcode tercatat?',
++        a: 'Tidak. Scan barcode tidak dicatat di Aktivitas Terbaru. Hasil scan dapat dilihat di menu Presensi.',
+       },
+     ],
+   },
+diff --git a/src/data/importTemplates.js b/src/data/importTemplates.js
+index 5128554..e8d2dde 100644
+--- a/src/data/importTemplates.js
++++ b/src/data/importTemplates.js
+@@ -1,51 +1,41 @@
+ // Format file Excel untuk impor. Urutan kolom HARUS sama dengan yang dibaca BE
+-// (baris pertama = header dan dilewati). Semua impor bersifat semua-atau-tidak-sama-sekali.
++// (baris pertama = header dan dilewati). Impor bersifat semua-atau-tidak-sama-sekali.
++//
++// Satu template untuk semua menu: satu baris = satu siswa. Kelas, wali, siswa, dan kartu
++// barcode dibuat sekaligus. Kode wali (G...) dan nomor kartu (B...) dibuat otomatis.
+ 
+ export const IMPORT_TEMPLATES = {
+-  classRooms: {
+-    title: 'Impor Kelas',
+-    filename: 'template-import-kelas.xlsx',
+-    sheetName: 'Kelas',
++  master: {
++    title: 'Impor Data Siswa, Kelas, Wali & Barcode',
++    filename: 'template-import-data-master.xlsx',
++    sheetName: 'Data',
+     columns: [
+-      { header: 'Code', required: true, hint: 'Kode kelas, mis. X-IPA-1. Unik per tahun ajaran.' },
+-      { header: 'Name', required: true, hint: 'Nama kelas, mis. X IPA 1.' },
+-      { header: 'Grade', required: true, hint: 'Angka lebih dari 0, mis. 10.' },
+-      { header: 'AcademicYear', required: true, hint: 'Tahun ajaran, mis. 2026/2027.' },
+-      { header: 'Description', hint: 'Opsional.' },
+-    ],
+-  },
+-  guardians: {
+-    title: 'Impor Wali Murid',
+-    filename: 'template-import-wali.xlsx',
+-    sheetName: 'Wali',
+-    columns: [
+-      { header: 'GuardianCode', required: true, hint: 'Kode unik, maksimal 30 karakter.' },
+-      { header: 'FullName', required: true, hint: 'Nama lengkap. Tidak boleh sama dengan wali yang sudah ada.' },
+-      { header: 'PhoneNumber', required: true, hint: 'Nomor telepon wali.' },
+-      { header: 'Email', hint: 'Opsional.' },
+-      { header: 'Address', hint: 'Opsional.' },
+-      { header: 'Relationship', required: true, hint: 'Ayah, Bapak, Ibu, Mama, atau Wali.' },
+-      { header: 'Occupation', hint: 'Opsional.' },
+-    ],
+-  },
+-  students: {
+-    title: 'Impor Siswa',
+-    filename: 'template-import-siswa.xlsx',
+-    sheetName: 'Siswa',
+-    needsAcademicYear: true,
+-    columns: [
+-      { header: 'NIS', required: true, hint: 'Unik. Isi sebagai teks agar angka nol di depan tidak hilang.' },
++      { header: 'KodeKelas', required: true, hint: 'Kode kelas, mis. 7A. Kelas dibuat otomatis bila belum ada.' },
++      { header: 'NamaKelas', hint: 'Dipakai saat kelas baru dibuat. Kosong = memakai kode kelas.' },
++      { header: 'Tingkat', hint: 'Angka, mis. 7. Dipakai saat kelas baru dibuat.' },
++      { header: 'TahunAjaran', required: true, hint: 'Mis. 2026/2027. Dua karakter belakangnya (27) dipakai pada kode wali dan nomor kartu.' },
++      { header: 'DeskripsiKelas', hint: 'Opsional.' },
++      { header: 'NamaWali', required: true, hint: 'Nama lengkap wali.' },
++      { header: 'NoHPWali', required: true, hint: 'Isi sebagai teks agar angka 0 di depan tidak hilang. Nomor yang sama = wali yang sama (kakak-adik).' },
++      { header: 'Hubungan', hint: 'Ayah, Ibu, atau Wali. Kosong = Wali.' },
++      { header: 'EmailWali', hint: 'Opsional.' },
++      { header: 'PekerjaanWali', hint: 'Opsional.' },
++      { header: 'AlamatWali', hint: 'Opsional.' },
++      { header: 'NIS', required: true, hint: 'Unik, isi sebagai teks. Juga menjadi isi barcode.' },
+       { header: 'NISN', hint: 'Opsional.' },
+-      { header: 'FullName', required: true, hint: 'Nama lengkap.' },
+-      { header: 'Gender', required: true, hint: 'Laki-laki atau Perempuan.' },
+-      { header: 'BirthPlace', hint: 'Opsional.' },
+-      { header: 'BirthDate', required: true, hint: 'Format yyyy-MM-dd, mis. 2010-05-17.' },
+-      { header: 'Address', hint: 'Opsional.' },
+-      { header: 'PhotoUrl', hint: 'Opsional.' },
+-      { header: 'ClassRoomCode', required: true, hint: 'Kode kelas pada tahun ajaran yang dipilih.' },
+-      { header: 'GuardianCode', required: true, hint: 'Kode Wali (GuardianCode) yang sudah terdaftar di tab Wali Murid, bukan nomor telepon.' },
+-      { header: 'Status', required: true, hint: 'Aktif atau Tidak Aktif.' },
+-      { header: 'EnrollmentDate', required: true, hint: 'Format yyyy-MM-dd, mis. 2026-07-13.' },
++      { header: 'NamaSiswa', required: true, hint: 'Nama lengkap siswa.' },
++      { header: 'JenisKelamin', required: true, hint: 'Laki-laki atau Perempuan (boleh L / P).' },
++      { header: 'TempatLahir', hint: 'Opsional.' },
++      { header: 'TanggalLahir', required: true, hint: 'Format yyyy-MM-dd, mis. 2012-05-17.' },
++      { header: 'AlamatSiswa', hint: 'Opsional.' },
++      { header: 'Status', hint: 'Aktif atau Tidak Aktif. Kosong = Aktif.' },
++      { header: 'TanggalMasuk', hint: 'Format yyyy-MM-dd. Kosong = hari ini.' },
+     ],
+   },
+ };
++
++export const IMPORT_AUTO_CODES = [
++  { label: 'Kode wali', pattern: 'G + KodeKelas + 2 karakter belakang TahunAjaran + urutan 01, 02, ...', example: 'G7A2701' },
++  { label: 'Nomor kartu', pattern: 'B + KodeKelas + 2 karakter belakang TahunAjaran + urutan 01, 02, ...', example: 'B7A2701' },
++  { label: 'Barcode', pattern: 'Sama dengan NIS siswa', example: '2026001' },
++];
+diff --git a/src/pages/Students.jsx b/src/pages/Students.jsx
+index 12cffe9..21cfb1b 100644
+--- a/src/pages/Students.jsx
++++ b/src/pages/Students.jsx
+@@ -1,9 +1,13 @@
+ import { useState } from 'react';
++import { Upload } from 'lucide-react';
+ import PageHeader from '../components/common/PageHeader';
+ import StudentsTab from '../components/master/StudentsTab';
+ import ClassRoomsTab from '../components/master/ClassRoomsTab';
+ import GuardiansTab from '../components/master/GuardiansTab';
+ import BarcodeCardsTab from '../components/master/BarcodeCardsTab';
++import ImportModal from '../components/master/ImportModal';
++import { importMaster } from '../services/importService';
++import { IMPORT_TEMPLATES } from '../data/importTemplates';
+ 
+ const TABS = [
+   { key: 'students', label: 'Siswa', Component: StudentsTab },
+@@ -14,11 +18,21 @@ const TABS = [
+ 
+ export default function Students() {
+   const [tab, setTab] = useState('students');
++  const [importing, setImporting] = useState(false);
++  // Naik setiap impor berhasil agar tab yang aktif memuat ulang datanya.
++  const [reloadKey, setReloadKey] = useState(0);
+   const Active = TABS.find((t) => t.key === tab).Component;
+ 
+   return (
+     <div>
+-      <PageHeader title="Data Siswa" subtitle="Kelola siswa, kelas, wali murid, dan kartu barcode" />
++      <PageHeader title="Data Siswa" subtitle="Kelola siswa, kelas, wali murid, dan kartu barcode">
++        <button
++          onClick={() => setImporting(true)}
++          className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50"
++        >
++          <Upload size={16} /> Impor Excel
++        </button>
++      </PageHeader>
+ 
+       <div className="flex flex-wrap items-center gap-2 mb-4">
+         {TABS.map((t) => (
+@@ -34,7 +48,16 @@ export default function Students() {
+         ))}
+       </div>
+ 
+-      <Active />
++      <Active key={`${tab}-${reloadKey}`} />
++
++      {importing && (
++        <ImportModal
++          template={IMPORT_TEMPLATES.master}
++          onImport={importMaster}
++          onClose={() => setImporting(false)}
++          onDone={() => setReloadKey((k) => k + 1)}
++        />
++      )}
+     </div>
+   );
+ }
+diff --git a/src/services/importService.js b/src/services/importService.js
+index d220a42..c34d3eb 100644
+--- a/src/services/importService.js
++++ b/src/services/importService.js
+@@ -7,12 +7,8 @@ function upload(url, file, params) {
+   return api.post(url, form, { params, timeout: 120000, headers: { 'Content-Type': undefined } }).then(unwrap);
+ }
+ 
+-export const importClassRooms = (file) => upload('/master/classrooms/import', file);
+-
+-export const importGuardians = (file) => upload('/master/guardians/import', file);
+-
+-export const importStudents = (file, academicYear) =>
+-  upload('/master/students/import', file, { academicYear });
++// Satu endpoint untuk kelas, wali, siswa, dan barcode.
++export const importMaster = (file) => upload('/master/import', file);
+ 
+ /**
+  * Ubah error impor menjadi { message, rows: string[] }.
+-- 
+2.43.0
+

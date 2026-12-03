@@ -3,20 +3,19 @@ import { Download, Upload } from 'lucide-react';
 import Modal from '../common/Modal';
 import { buildXlsx, downloadBlob } from '../../utils/xlsx';
 import { parseImportError } from '../../services/importService';
+import { IMPORT_AUTO_CODES } from '../../data/importTemplates';
 
 const inputCls =
   'w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
 
 /**
  * @param template     entri dari IMPORT_TEMPLATES
- * @param onImport     (file, academicYear) => Promise<{ successRows, totalRows }>
- * @param academicYears saran tahun ajaran (untuk impor siswa)
+ * @param onImport     (file) => Promise<hasil impor>
  * @param onDone       dipanggil setelah impor berhasil, saat modal ditutup
  */
-export default function ImportModal({ template, onImport, academicYears = [], onClose, onDone }) {
+export default function ImportModal({ template, onImport, onClose, onDone }) {
   const fileRef = useRef(null);
   const [file, setFile] = useState(null);
-  const [academicYear, setAcademicYear] = useState(academicYears[0] ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null); // { message, rows }
   const [result, setResult] = useState(null);
@@ -34,7 +33,7 @@ export default function ImportModal({ template, onImport, academicYears = [], on
     setBusy(true);
     setError(null);
     try {
-      const data = await onImport(file, academicYear.trim());
+      const data = await onImport(file);
       setResult(data);
     } catch (err) {
       setError(parseImportError(err));
@@ -43,7 +42,7 @@ export default function ImportModal({ template, onImport, academicYears = [], on
     }
   }
 
-  const canSubmit = file && (!template.needsAcademicYear || academicYear.trim()) && !busy;
+  const canSubmit = file && !busy;
 
   function close() {
     if (result) onDone?.();
@@ -76,8 +75,15 @@ export default function ImportModal({ template, onImport, academicYears = [], on
       }
     >
       {result ? (
-        <div className="text-sm text-green-700 bg-green-50 border border-green-100 rounded-lg px-4 py-3">
-          Impor berhasil: {result.successRows} dari {result.totalRows} baris disimpan.
+        <div className="text-sm text-green-700 bg-green-50 border border-green-100 rounded-lg px-4 py-3 space-y-2">
+          <p className="font-medium">Impor berhasil: {result.successRows} dari {result.totalRows} baris disimpan.</p>
+          <ul className="list-disc pl-5 text-xs space-y-0.5">
+            <li>{result.studentsCreated ?? 0} siswa</li>
+            <li>{result.classRoomsCreated ?? 0} kelas baru</li>
+            <li>{result.guardiansCreated ?? 0} wali baru</li>
+            <li>{result.barcodeCardsCreated ?? 0} kartu barcode</li>
+            <li>{result.guardianAccountsCreated ?? 0} akun login wali (username NIS anak, password awal Admin123!)</li>
+          </ul>
         </div>
       ) : (
         <div className="space-y-5">
@@ -110,26 +116,14 @@ export default function ImportModal({ template, onImport, academicYears = [], on
             </div>
           </div>
 
-          {template.needsAcademicYear && (
-            <label className="block">
-              <span className="block text-xs font-medium text-gray-600 mb-1">Tahun ajaran kelas *</span>
-              <input
-                list="academic-years"
-                className={inputCls}
-                value={academicYear}
-                onChange={(e) => setAcademicYear(e.target.value)}
-                placeholder="mis. 2026/2027"
-              />
-              <datalist id="academic-years">
-                {academicYears.map((y) => (
-                  <option key={y} value={y} />
-                ))}
-              </datalist>
-              <span className="block text-xs text-gray-400 mt-1">
-                Kode kelas di file dicocokkan dengan kelas pada tahun ajaran ini, jadi kelas harus sudah ada.
-              </span>
-            </label>
-          )}
+          <div className="border border-blue-100 bg-blue-50 rounded-lg px-3 py-2 text-xs text-blue-800 space-y-1">
+            <p className="font-medium">Dibuat otomatis, tidak perlu diisi:</p>
+            {IMPORT_AUTO_CODES.map((c) => (
+              <p key={c.label}>
+                <span className="font-medium">{c.label}</span>: {c.pattern} (contoh {c.example})
+              </p>
+            ))}
+          </div>
 
           <div>
             <input

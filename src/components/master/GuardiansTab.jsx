@@ -1,16 +1,13 @@
 import { useState } from 'react';
-import { Plus, Upload } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import SearchInput from '../common/SearchInput';
 import Pagination from '../common/Pagination';
 import ErrorState from '../common/ErrorState';
 import Modal from '../common/Modal';
-import ImportModal from './ImportModal';
 import useApi from '../../hooks/useApi';
 import useDebounce from '../../hooks/useDebounce';
 import { getErrorMessage } from '../../services/api';
 import { getGuardians, createGuardian, updateGuardian, deleteGuardian } from '../../services/guardianService';
-import { importGuardians } from '../../services/importService';
-import { IMPORT_TEMPLATES } from '../../data/importTemplates';
 
 const PAGE_SIZE = 10;
 const inputCls =
@@ -116,7 +113,6 @@ export default function GuardiansTab() {
   const [page, setPage] = useState(1);
   const [editor, setEditor] = useState(null);
   const [deleting, setDeleting] = useState(null);
-  const [importing, setImporting] = useState(false);
   const [actionError, setActionError] = useState(null);
   const keyword = useDebounce(search.trim());
 
@@ -143,9 +139,6 @@ export default function GuardiansTab() {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Cari nama atau nomor wali..." />
         <div className="flex items-center gap-3">
-          <button onClick={() => setImporting(true)} className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50">
-            <Upload size={16} /> Impor Excel
-          </button>
           <button onClick={() => setEditor({ initial: null })} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700">
             <Plus size={16} /> Tambah Wali
           </button>
@@ -199,15 +192,6 @@ export default function GuardiansTab() {
 
       {editor && (
         <GuardianForm initial={editor.initial} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); setActionError(null); list.reload(); }} />
-      )}
-
-      {importing && (
-        <ImportModal
-          template={IMPORT_TEMPLATES.guardians}
-          onImport={(file) => importGuardians(file)}
-          onClose={() => setImporting(false)}
-          onDone={list.reload}
-        />
       )}
 
       {deleting && (

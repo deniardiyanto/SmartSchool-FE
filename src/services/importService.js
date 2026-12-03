@@ -7,12 +7,8 @@ function upload(url, file, params) {
   return api.post(url, form, { params, timeout: 120000, headers: { 'Content-Type': undefined } }).then(unwrap);
 }
 
-export const importClassRooms = (file) => upload('/master/classrooms/import', file);
-
-export const importGuardians = (file) => upload('/master/guardians/import', file);
-
-export const importStudents = (file, academicYear) =>
-  upload('/master/students/import', file, { academicYear });
+// Satu endpoint untuk kelas, wali, siswa, dan barcode.
+export const importMaster = (file) => upload('/master/import', file);
 
 /**
  * Ubah error impor menjadi { message, rows: string[] }.

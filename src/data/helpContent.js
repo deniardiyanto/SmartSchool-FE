@@ -12,7 +12,7 @@ export const ROLE_GUIDES = [
     title: 'Admin Sekolah',
     steps: [
       'Buka Pengaturan dan isi Aturan Presensi (jam masuk dan pulang dalam WIB, toleransi, poin). Scan barcode tidak bisa dipakai sebelum aturan ini disimpan.',
-      'Tambahkan kelas, wali murid, dan siswa di menu Data Siswa (tab Kelas, Wali Murid, dan Siswa), satu per satu atau lewat Impor Excel. Urutannya: Kelas, lalu Wali, lalu Siswa.',
+      'Tambahkan kelas, wali murid, dan siswa di menu Data Siswa, satu per satu atau sekaligus lewat satu template Impor Excel (kelas, wali, siswa, dan kartu barcode dibuat dalam satu kali impor).',
       'Pantau Dashboard: statistik hari ini, rekap presensi, kelas terbaik, dan monitoring peserta didik.',
       'Lihat riwayat kehadiran per tanggal di menu Presensi.',
       'Setelah jam pulang, klik Tutup Hari di menu Presensi supaya siswa yang tidak scan ditandai Alpa.',
@@ -130,32 +130,28 @@ export const FAQ_GROUPS = [
     title: 'Impor Excel',
     items: [
       {
-        q: 'Dalam urutan apa data harus diimpor?',
-        a: 'Impor Kelas dulu, lalu Wali Murid, baru Siswa. Impor siswa mencari kelas dan wali yang sudah ada, jadi keduanya harus terdaftar lebih dulu.',
+        q: 'Apa yang diimpor lewat tombol Impor Excel?',
+        a: 'Satu template untuk semua: kelas, wali murid, siswa, dan kartu barcode sekaligus. Satu baris Excel adalah satu siswa. Kelas dan wali yang belum ada dibuat otomatis, jadi tidak perlu impor terpisah.',
       },
       {
         q: 'Bagaimana format file Excel-nya?',
         a: 'File harus berformat .xlsx. Baris pertama adalah header dan dilewati. Urutan kolom harus sama dengan template, jadi gunakan tombol Unduh template di jendela Impor, lalu isi mulai baris kedua.',
       },
       {
+        q: 'Bagaimana kode wali, nomor kartu, dan barcode dibuat?',
+        a: 'Otomatis. Kode wali: G + kode kelas + dua karakter belakang tahun ajaran + urutan 01, 02, dst (contoh G7A2701). Nomor kartu: B + kode kelas + dua karakter belakang tahun ajaran + urutan (contoh B7A2701). Isi barcode sama dengan NIS siswa. Urutan melanjutkan nomor yang sudah ada di sistem.',
+      },
+      {
+        q: 'Bagaimana kakak-adik memakai satu wali?',
+        a: 'Isi nomor HP wali yang sama pada baris kedua anak. Nomor yang sama dikenali sebagai wali yang sama, sehingga tidak dibuat dua kali. Kode wali memakai kelas anak yang tertulis lebih dulu.',
+      },
+      {
         q: 'Kenapa impor gagal dan tidak ada data yang tersimpan?',
         a: 'Impor bersifat semua atau tidak sama sekali. Jika satu baris saja salah, tidak ada baris yang disimpan. Daftar baris yang bermasalah ditampilkan (misalnya "Baris 3: ..."). Perbaiki baris tersebut lalu upload ulang.',
       },
       {
-        q: 'Apa yang harus diisi pada impor siswa?',
-        a: 'Pilih atau isi Tahun Ajaran (kolom Kode Kelas dicocokkan dengan kelas pada tahun ajaran itu). Gender diisi Laki-laki atau Perempuan, Status diisi Aktif atau Tidak Aktif, dan tanggal berformat yyyy-MM-dd, misalnya 2010-05-17. Kolom wali diisi dengan Kode Wali (GuardianCode) yang terlihat di tab Wali Murid, bukan nomor telepon.',
-      },
-      {
-        q: 'Muncul pesan "Guardian dengan code ... tidak ditemukan". Apa artinya?',
-        a: 'Kode wali yang ditulis di Excel belum terdaftar. Impor atau tambahkan wali itu lebih dulu, lalu periksa penulisan kodenya di tab Wali Murid.',
-      },
-      {
         q: 'Apa yang dianggap duplikat dan ditolak?',
-        a: 'NIS yang sudah ada, kombinasi kode kelas dan tahun ajaran yang sudah ada, kode wali atau nama wali yang sudah ada, serta baris ganda di dalam file yang sama.',
-      },
-      {
-        q: 'Nilai apa yang diterima untuk hubungan wali (Relationship)?',
-        a: 'Ayah atau Bapak, Ibu atau Mama, dan Wali. Nilai lain ditolak.',
+        a: 'NIS atau NISN yang sudah ada, serta NIS atau NISN ganda di dalam file yang sama. Kelas yang sama (kode dan tahun ajaran) tidak ditolak, tetapi dipakai ulang.',
       },
     ],
   },
@@ -164,15 +160,15 @@ export const FAQ_GROUPS = [
     items: [
       {
         q: 'Aktivitas apa saja yang ditampilkan?',
-        a: 'Lima aktivitas terbaru dari: siswa baru yang ditambahkan lewat form, impor siswa (satu entri per impor, bukan per siswa), presensi yang dibuat atau diubah manual, poin pelanggaran yang ditambah atau dikoreksi manual, dan Tutup Hari.',
+        a: 'Lima aktivitas terbaru dari: siswa baru yang ditambahkan lewat form, impor data (satu entri per impor, bukan per siswa), presensi yang dibuat atau diubah manual, poin pelanggaran yang ditambah atau dikoreksi manual, dan Tutup Hari.',
       },
       {
         q: 'Kenapa siswa baru saya tidak muncul di Aktivitas Terbaru?',
         a: 'Aktivitas hanya dicatat saat siswa ditambahkan lewat form atau diimpor, dan hanya untuk kejadian sesudah pencatatan itu aktif. Data yang dibuat sebelumnya tidak ikut tampil. Daftar ini juga hanya memuat lima aktivitas terbaru, sehingga yang lebih lama bergeser keluar.',
       },
       {
-        q: 'Apakah scan barcode dan impor kelas atau wali tercatat?',
-        a: 'Tidak. Scan barcode tidak dicatat di Aktivitas Terbaru, begitu juga impor kelas dan wali. Hasil scan dapat dilihat di menu Presensi.',
+        q: 'Apakah scan barcode tercatat?',
+        a: 'Tidak. Scan barcode tidak dicatat di Aktivitas Terbaru. Hasil scan dapat dilihat di menu Presensi.',
       },
     ],
   },
