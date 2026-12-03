@@ -2,7 +2,7 @@ import axios from 'axios';
 import { clearAuth, getToken, UNAUTHORIZED_EVENT } from '../utils/authStorage';
 
 // VITE_API_URL berisi host saja (mis. http://localhost:5075); prefix /api ditambahkan di sini.
-const host = (import.meta.env.VITE_API_URL || 'http://localhost:5075').replace(/\/+$/, '');
+const host = (import.meta.env.VITE_API_URL || 'https://dioxide-devious-lantern.ngrok-free.dev').replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL: `${host}/api`,
