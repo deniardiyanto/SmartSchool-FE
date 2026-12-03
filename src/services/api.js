@@ -4,9 +4,17 @@ import { clearAuth, getToken, UNAUTHORIZED_EVENT } from '../utils/authStorage';
 // VITE_API_URL berisi host saja (mis. http://localhost:5075); prefix /api ditambahkan di sini.
 const host = (import.meta.env.VITE_API_URL || 'https://dioxide-devious-lantern.ngrok-free.dev').replace(/\/+$/, '');
 
+// const api = axios.create({
+//   baseURL: `${host}/api`,
+//   timeout: 15000,
+// });
+
 const api = axios.create({
   baseURL: `${host}/api`,
   timeout: 15000,
+  // Lewati halaman peringatan ngrok (versi gratis). Halaman itu tidak punya header CORS,
+  // sehingga browser melaporkannya sebagai error CORS.
+  headers: { 'ngrok-skip-browser-warning': 'true' },
 });
 
 // Sertakan token login pada setiap request.
