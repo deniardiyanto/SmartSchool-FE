@@ -1,14 +1,18 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageHeader from '../components/common/PageHeader';
 import Pagination from '../components/common/Pagination';
 import ErrorState from '../components/common/ErrorState';
 import useApi from '../hooks/useApi';
 import Modal from '../components/common/Modal';
+import SearchInput from '../components/common/SearchInput';
+import useDebounce from '../hooks/useDebounce';
 import { getAttendances, closeDay } from '../services/attendanceService';
 import { getErrorMessage } from '../services/api';
 import { formatTime } from '../utils/format';
 
 const PAGE_SIZE = 10;
+// BE belum punya parameter pencarian, jadi saat mencari data diambil sekaligus lalu disaring di FE.
+const SEARCH_FETCH_SIZE = 1000;
 
 // Nilai enum AttendanceStatus di BE (angka)
 const STATUS = {
@@ -26,11 +30,39 @@ export default function Attendance() {
   const [date, setDate] = useState(todayUtc());
   const [page, setPage] = useState(1);
 
+  const [search, setSearch] = useState('');
+  const keyword = useDebounce(search, 300).trim().toLowerCase();
+  const searching = keyword.length > 0;
+
+  // Tanpa kata kunci: paging di server seperti biasa.
+  // Dengan kata kunci: ambil semua data pada tanggal itu (maks. SEARCH_FETCH_SIZE), saring dan paging di FE.
+  // Mengetik tidak memicu request baru; hanya mulai/selesai mencari, ganti tanggal, atau ganti halaman (mode normal).
   const attendances = useApi(
-    (signal) => getAttendances({ date: date || undefined, pageNumber: page, pageSize: PAGE_SIZE }, signal),
-    [date, page]
+    (signal) =>
+      getAttendances(
+        searching
+          ? { date: date || undefined, pageNumber: 1, pageSize: SEARCH_FETCH_SIZE }
+          : { date: date || undefined, pageNumber: page, pageSize: PAGE_SIZE },
+        signal
+      ),
+    [date, searching, searching ? 0 : page]
   );
-  const items = attendances.data?.items ?? [];
+
+  const allItems = attendances.data?.items ?? [];
+
+  const filtered = useMemo(() => {
+    if (!searching) return allItems;
+    return allItems.filter((a) => {
+      const status = STATUS[a.status]?.label ?? '';
+      return [a.studentName, status, a.notes, a.attendanceDate]
+        .some((v) => String(v ?? '').toLowerCase().includes(keyword));
+    });
+  }, [allItems, keyword, searching]);
+
+  const items = searching ? filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : filtered;
+  const totalRecords = searching ? filtered.length : attendances.data?.totalRecords ?? 0;
+  // Ada data di server yang tidak ikut terambil saat mencari (lebih dari SEARCH_FETCH_SIZE)
+  const searchTruncated = searching && (attendances.data?.totalRecords ?? 0) > allItems.length;
 
   const [confirmClose, setConfirmClose] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -107,6 +139,25 @@ export default function Attendance() {
       )}
 
       <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-100">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <SearchInput
+            value={search}
+            onChange={(v) => { setSearch(v); setPage(1); }}
+            placeholder="Cari nama, status, atau catatan..."
+          />
+          {searching && !attendances.loading && (
+            <p className="text-sm text-gray-500">
+              {totalRecords} hasil untuk &ldquo;{search.trim()}&rdquo;
+            </p>
+          )}
+        </div>
+
+        {searchTruncated && (
+          <div className="mb-4 text-sm rounded-lg px-4 py-3 border bg-yellow-50 border-yellow-100 text-yellow-700">
+            Pencarian hanya mencakup {allItems.length} data pertama. Pilih tanggal tertentu untuk mempersempit.
+          </div>
+        )}
+
         {attendances.error && <div className="mb-4"><ErrorState message={attendances.error} onRetry={attendances.reload} /></div>}
 
         <div className={`overflow-x-auto ${attendances.loading ? 'opacity-60' : ''}`}>
@@ -123,7 +174,11 @@ export default function Attendance() {
             </thead>
             <tbody>
               {items.length === 0 && !attendances.loading && (
-                <tr><td colSpan={6} className="py-8 text-center text-sm text-gray-400">Belum ada data presensi.</td></tr>
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-sm text-gray-400">
+                    {searching ? `Tidak ada hasil untuk "${search.trim()}".` : 'Belum ada data presensi.'}
+                  </td>
+                </tr>
               )}
               {items.map((a) => {
                 const st = STATUS[a.status] ?? { label: '-', cls: 'bg-gray-100 text-gray-600' };
@@ -144,7 +199,7 @@ export default function Attendance() {
           </table>
         </div>
 
-        <Pagination page={page} pageSize={PAGE_SIZE} total={attendances.data?.totalRecords ?? 0} onChange={setPage} unit="data" />
+        <Pagination page={page} pageSize={PAGE_SIZE} total={totalRecords} onChange={setPage} unit="data" />
       </div>
     </div>
   );
